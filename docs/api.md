@@ -1,0 +1,134 @@
+# API 清單
+
+- 前綴為 `/api/v1`，格式為 JSON。實作後以 Swagger UI 為準，這裡是設計基準。
+- 除了會員相關端點，都需要登入；權限見 [requirements.md](requirements.md#2-角色與權限)。
+- 企業 ID 一律取自目前使用者，**不接受由請求傳入**。
+- 列表使用 `page`（從 0 開始）與 `size`（預設 20、上限 100），回傳 `items`、`page`、`size`、`totalItems`。
+- 標示 🔑 的端點必須帶 `Idempotency-Key` header。
+
+## 端點
+
+### 會員（待補）
+
+註冊、登入、JWT 相關端點，取得影迷地後再定義。
+
+### 模板
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/templates` | 列表，可用 `status`、`keyword` 篩選 |
+| POST | `/templates` | 建立草稿 |
+| GET | `/templates/{id}` | 詳情，含內容中的變數名稱 |
+| PUT | `/templates/{id}` | 修改，需帶 `version` |
+| POST | `/templates/{id}/activate` | 啟用 |
+| POST | `/templates/{id}/archive` | 封存 |
+| POST | `/templates/{id}/preview` | 預覽內容、編碼與則數 |
+
+### 發送
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/messages` 🔑 | 單筆發送 |
+| GET | `/messages` | 列表，可用 `status`、`batchId`、`phone`、`from`、`to` 篩選 |
+| GET | `/messages/{id}` | 詳情，含每次嘗試紀錄 |
+| POST | `/messages/{id}/cancel` | 取消未送出的訊息 |
+| POST | `/messages/{id}/retry` | 手動重試 `FAILED` 訊息 |
+| POST | `/batches` 🔑 | 批次發送 |
+| GET | `/batches` | 批次列表 |
+| GET | `/batches/{id}` | 詳情與各狀態數量 |
+| POST | `/batches/{id}/cancel` | 取消批次中未送出的訊息 |
+
+### 額度
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/quota` | 可用與預扣點數 |
+| POST | `/quota/top-ups` 🔑 | 加值（ADMIN） |
+| GET | `/quota/transactions` | 異動明細，可用 `type`、`from`、`to` 篩選 |
+
+### 報表
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/reports/daily?from=&to=` | 每日統計 |
+| GET | `/reports/daily.csv?from=&to=` | 每日統計 CSV |
+| GET | `/reports/templates?from=&to=` | 各模板統計 |
+
+報表的 `from`、`to` 是台北時區的日期（`2026-12-01`），兩端都包含。其他列表的 `from`、`to` 是含時區的時間，包含 `from`、不包含 `to`。
+
+## 範例
+
+### 單筆發送
+
+`POST /api/v1/messages`
+
+```json
+{
+  "templateId": 12,
+  "phone": "0912345678",
+  "variables": { "name": "小明", "code": "482913" },
+  "scheduledAt": "2027-01-05T10:00:00+08:00"
+}
+```
+
+`202 Accepted`
+
+```json
+{
+  "id": 9001,
+  "status": "PENDING",
+  "phone": "+886912345678",
+  "encoding": "UCS2",
+  "segments": 1,
+  "scheduledAt": "2027-01-05T02:00:00Z",
+  "createdAt": "2026-12-29T08:30:00Z"
+}
+```
+
+### 批次發送
+
+`POST /api/v1/batches`
+
+```json
+{
+  "name": "一月會員通知",
+  "templateId": 12,
+  "recipients": [
+    { "phone": "0912345678", "variables": { "name": "小明", "code": "A1" } },
+    { "phone": "0987654321", "variables": { "name": "小華", "code": "B2" } }
+  ]
+}
+```
+
+`202 Accepted`
+
+```json
+{ "id": 301, "totalCount": 2, "reservedPoints": 2 }
+```
+
+## 錯誤格式
+
+使用 RFC 9457 Problem Details（Spring 的 `ProblemDetail`），並加上 `code`；驗證錯誤再加上 `errors`。
+
+```json
+{
+  "status": 422,
+  "title": "收件人資料有誤",
+  "code": "INVALID_RECIPIENTS",
+  "errors": [{ "field": "recipients[3].phone", "message": "號碼格式錯誤" }]
+}
+```
+
+| HTTP | code | 情況 |
+|---|---|---|
+| 400 | `VALIDATION_FAILED` | 欄位格式錯誤、缺少 `Idempotency-Key` |
+| 401 | `UNAUTHENTICATED` | 未登入或 token 無效 |
+| 403 | `FORBIDDEN` | 角色權限不足 |
+| 404 | `NOT_FOUND` | 不存在，或屬於其他企業 |
+| 409 | `INVALID_STATE` | 目前狀態不允許此操作 |
+| 409 | `VERSION_CONFLICT` | 模板已被他人修改 |
+| 409 | `DUPLICATE_NAME` | 模板名稱重複 |
+| 409 | `IDEMPOTENCY_CONFLICT` | 相同 key 但內容不同 |
+| 422 | `INSUFFICIENT_QUOTA` | 額度不足 |
+| 422 | `INVALID_RECIPIENTS` | 號碼錯誤、重複或缺少變數 |
+| 422 | `MESSAGE_TOO_LONG` | 超過 5 段 |

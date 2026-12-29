@@ -1,0 +1,211 @@
+# 資料表設計
+
+資料庫為 SQL Server 2022，由 Flyway 管理。以下 SQL 是設計基準，實作時依 [plan.md](plan.md) 的階段拆成多個 migration。
+
+```mermaid
+erDiagram
+    organizations ||--|| quota_accounts : has
+    organizations ||--o{ templates : owns
+    organizations ||--o{ message_batches : owns
+    organizations ||--o{ messages : owns
+    organizations ||--o{ quota_transactions : owns
+    templates ||--o{ messages : renders
+    message_batches |o--o{ messages : groups
+    messages ||--o{ message_attempts : has
+    messages |o--o{ quota_transactions : causes
+```
+
+會員相關資料表**待補**。`created_by` 先存會員 ID 而不設外鍵，型別暫定 `bigint`，取得影迷地後再確認並補上外鍵。
+
+## 結構
+
+```sql
+CREATE TABLE organizations (
+    id          bigint IDENTITY PRIMARY KEY,
+    name        nvarchar(100)     NOT NULL,
+    created_at  datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME()
+);
+
+CREATE TABLE templates (
+    id               bigint IDENTITY PRIMARY KEY,
+    organization_id  bigint            NOT NULL REFERENCES organizations(id),
+    name             nvarchar(100)     NOT NULL,
+    content          nvarchar(1000)    NOT NULL,
+    status           nvarchar(20)      NOT NULL DEFAULT 'DRAFT'
+                     CHECK (status IN ('DRAFT', 'ACTIVE', 'ARCHIVED')),
+    version          bigint            NOT NULL DEFAULT 0,  -- 樂觀鎖
+    created_by       bigint            NOT NULL,
+    created_at       datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME(),
+    updated_at       datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT uq_templates_name UNIQUE (organization_id, name)
+);
+
+CREATE TABLE message_batches (
+    id               bigint IDENTITY PRIMARY KEY,
+    organization_id  bigint            NOT NULL REFERENCES organizations(id),
+    template_id      bigint            NOT NULL REFERENCES templates(id),
+    name             nvarchar(100)     NOT NULL,
+    total_count      int               NOT NULL CHECK (total_count BETWEEN 1 AND 1000),
+    scheduled_at     datetimeoffset(6),
+    cancelled_at     datetimeoffset(6),
+    idempotency_key  nvarchar(100) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    request_hash     nvarchar(64)      NOT NULL,            -- 請求內容的 SHA-256
+    created_by       bigint            NOT NULL,
+    created_at       datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT uq_batches_idempotency UNIQUE (organization_id, idempotency_key)
+);
+
+CREATE TABLE messages (
+    id                     bigint IDENTITY PRIMARY KEY,
+    organization_id        bigint            NOT NULL REFERENCES organizations(id),
+    template_id            bigint            NOT NULL REFERENCES templates(id),
+    batch_id               bigint            REFERENCES message_batches(id),
+    phone                  nvarchar(20)      NOT NULL,
+    content                nvarchar(1000)    NOT NULL,      -- 渲染後的內容
+    encoding               nvarchar(10)      NOT NULL CHECK (encoding IN ('GSM7', 'UCS2')),
+    segments               int               NOT NULL CHECK (segments BETWEEN 1 AND 5),
+    status                 nvarchar(20)      NOT NULL DEFAULT 'PENDING'
+                           CHECK (status IN ('PENDING', 'PROCESSING', 'RETRY_WAIT', 'SENT',
+                                             'DELIVERED', 'UNDELIVERED', 'FAILED', 'CANCELLED')),
+    scheduled_at           datetimeoffset(6),
+    next_attempt_at        datetimeoffset(6),               -- 可領取的時間
+    attempt_count          int               NOT NULL DEFAULT 0,
+    max_attempts           int               NOT NULL DEFAULT 4,
+    claim_token            uniqueidentifier,                -- 每次領取產生新值
+    locked_until           datetimeoffset(6),
+    provider               nvarchar(30),
+    provider_message_id    nvarchar(100),
+    last_error_code        nvarchar(50),
+    next_receipt_check_at  datetimeoffset(6),
+    sent_at                datetimeoffset(6),
+    completed_at           datetimeoffset(6),
+    idempotency_key        nvarchar(100) COLLATE Latin1_General_100_BIN2,  -- 批次中的訊息為 NULL
+    request_hash           nvarchar(64),
+    created_by             bigint            NOT NULL,
+    created_at             datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME(),
+    CHECK (batch_id IS NOT NULL OR (idempotency_key IS NOT NULL AND request_hash IS NOT NULL))
+);
+
+-- SQL Server 的 UNIQUE 把 NULL 視為相同值，可為 NULL 的欄位要用篩選索引
+CREATE UNIQUE INDEX uq_messages_idempotency ON messages (organization_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX uq_messages_batch_phone ON messages (batch_id, phone)
+    WHERE batch_id IS NOT NULL;
+CREATE INDEX idx_messages_due ON messages (next_attempt_at, id)
+    INCLUDE (status) WHERE status IN ('PENDING', 'RETRY_WAIT');
+CREATE INDEX idx_messages_expired_lock ON messages (locked_until)
+    INCLUDE (status) WHERE status = 'PROCESSING';
+CREATE INDEX idx_messages_receipt ON messages (next_receipt_check_at)
+    INCLUDE (status) WHERE status = 'SENT' AND next_receipt_check_at IS NOT NULL;
+CREATE INDEX idx_messages_org_created ON messages (organization_id, created_at DESC, id DESC);
+
+CREATE TABLE message_attempts (
+    id             bigint IDENTITY PRIMARY KEY,
+    message_id     bigint            NOT NULL REFERENCES messages(id),
+    attempt_no     int               NOT NULL,
+    result         nvarchar(20)      NOT NULL DEFAULT 'STARTED'
+                   CHECK (result IN ('STARTED', 'ACCEPTED', 'RETRYABLE_ERROR',
+                                     'PERMANENT_ERROR', 'ABANDONED')),
+    error_code     nvarchar(50),
+    error_message  nvarchar(500),
+    started_at     datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME(),
+    finished_at    datetimeoffset(6),
+    CONSTRAINT uq_attempts_no UNIQUE (message_id, attempt_no)
+);
+
+CREATE TABLE quota_accounts (
+    organization_id  bigint PRIMARY KEY REFERENCES organizations(id),
+    available        bigint            NOT NULL DEFAULT 0 CHECK (available >= 0),
+    reserved         bigint            NOT NULL DEFAULT 0 CHECK (reserved >= 0),
+    updated_at       datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME()
+);
+
+CREATE TABLE quota_transactions (
+    id               bigint IDENTITY PRIMARY KEY,
+    organization_id  bigint            NOT NULL REFERENCES organizations(id),
+    message_id       bigint            REFERENCES messages(id),   -- 加值時為 NULL
+    type             nvarchar(20)      NOT NULL
+                     CHECK (type IN ('TOP_UP', 'RESERVE', 'CAPTURE', 'RELEASE')),
+    points           bigint            NOT NULL CHECK (points > 0),
+    note             nvarchar(200),
+    idempotency_key  nvarchar(100) COLLATE Latin1_General_100_BIN2,  -- 只有加值使用
+    created_by       bigint,                                         -- 背景程序為 NULL
+    created_at       datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME(),
+    CHECK ((type = 'TOP_UP' AND message_id IS NULL AND idempotency_key IS NOT NULL)
+        OR (type <> 'TOP_UP' AND message_id IS NOT NULL))
+);
+
+CREATE UNIQUE INDEX uq_quota_tx_idempotency ON quota_transactions (organization_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+CREATE INDEX idx_quota_tx_org_created ON quota_transactions (organization_id, created_at DESC, id DESC);
+CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
+```
+
+### SQL Server 注意事項
+
+- 字串一律用 `nvarchar`，並設定 `hibernate.use_nationalized_character_data=true`。JDBC driver 預設以 Unicode 傳送字串參數，欄位若為 `varchar`，隱含轉型可能讓索引失效。
+- 時間用 `datetimeoffset(6)`，對應 Java 的 `Instant`，一律寫入 UTC。
+- 預設定序通常不分大小寫，所以 `idempotency_key` 指定 `BIN2` 定序；模板名稱則維持不分大小寫。
+- 查詢篩選索引時，`status` 條件要寫成常值而非參數，否則可能用不到索引。
+- 單一 SQL 最多約 2,100 個參數，批次寫入與 `IN` 查詢要分段。
+- 資料庫開啟 `READ_COMMITTED_SNAPSHOT`，減少報表查詢與發送互相等待。
+
+## 發送佇列
+
+用 `messages` 表本身當佇列。建立訊息與預扣額度在同一個交易內完成，不會發生「扣了額度卻沒進佇列」，第一版也少維運一套訊息佇列。代價是吞吐量受限於資料庫，日後可改用訊息佇列。
+
+每次領取分三步，**呼叫供應商時不可持有資料庫交易**：
+
+1. 短交易：領取到期訊息，並為每則新增一筆 `STARTED` 的嘗試紀錄。
+
+   ```sql
+   WITH due AS (
+       SELECT TOP (50) *
+       FROM messages WITH (UPDLOCK, READPAST, ROWLOCK, INDEX(idx_messages_due))
+       WHERE status IN ('PENDING', 'RETRY_WAIT') AND next_attempt_at <= SYSUTCDATETIME()
+       ORDER BY next_attempt_at, id
+   )
+   UPDATE due
+   SET status = 'PROCESSING', attempt_count = attempt_count + 1,
+       claim_token = NEWID(), locked_until = DATEADD(minute, 2, SYSUTCDATETIME())
+   OUTPUT inserted.*;
+   ```
+
+   `READPAST` 會跳過其他 worker 已鎖定的資料列，`UPDLOCK` 避免兩個 worker 選到同一列。
+   `INDEX` 提示不可省略：少了它，SQL Server 可能掃描整張表再排序，把所有待發訊息都鎖住，其他 worker 就領不到訊息。
+
+2. 交易外：呼叫供應商。單次逾時設 5 秒，並控制每批數量與平行度，使整批能在 2 分鐘內完成。
+3. 短交易：以 `id`、`status = 'PROCESSING'` 和 `claim_token` 為條件更新結果，同時更新嘗試紀錄與額度。更新 0 筆代表已被其他程序接手，必須放棄結果，不可動額度。
+
+`locked_until` 過期的訊息由另一個排程回收：把該次嘗試標為 `ABANDONED`，未達 `max_attempts` 則改為 `RETRY_WAIT`，否則改為 `FAILED` 並退還額度。
+
+手動重試時設 `max_attempts = attempt_count + 4`、`next_attempt_at` 為目前時間，嘗試編號持續遞增。退避間隔依「本輪第幾次」計算：`attempt_count - (max_attempts - 4)`。
+
+## 額度
+
+| 類型 | available | reserved | 時機 |
+|---|---|---|---|
+| `TOP_UP` | +n | | 管理員加值 |
+| `RESERVE` | −n | +n | 建立或手動重試 |
+| `CAPTURE` | | −n | 供應商接受 |
+| `RELEASE` | +n | −n | 失敗或取消 |
+
+預扣用單一條件式更新，避免先查再扣的競爭問題：
+
+```sql
+UPDATE quota_accounts
+SET available = available - :n, reserved = reserved + :n, updated_at = SYSUTCDATETIME()
+WHERE organization_id = :orgId AND available >= :n;
+```
+
+更新 0 筆即為額度不足。批次只更新帳戶一次，再為每則訊息各寫一筆明細。
+
+恆等式（可作為測試）：
+
+- `available = ΣTOP_UP − ΣRESERVE + ΣRELEASE`
+- `reserved = ΣRESERVE − ΣCAPTURE − ΣRELEASE`
+
+## 其他決定
+
+- **批次狀態不存欄位**，由訊息狀態統計得出，避免大量訊息同時更新同一列。
+- **報表直接查 `messages`**，變慢後再考慮每日彙總表。

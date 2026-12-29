@@ -1,0 +1,73 @@
+# NotifyHub
+
+企業簡訊/通知發送平台。簡訊供應商只有 mock 實作，不可串接真實電信商。
+
+請用繁體中文回覆與撰寫文件；程式碼識別名稱用英文。
+
+## 先讀文件
+
+- 功能、狀態流程與計費規則：`docs/requirements.md`
+- 資料表、領取佇列與額度更新方式：`docs/database.md`
+- 端點與錯誤代碼：`docs/api.md`
+- 階段、依賴與完成條件：`docs/plan.md`
+
+一次只做一個階段，不提前實作後面的功能。實作與文件不一致時，先問 Finn，再於同一個 PR 更新文件。
+
+## 技術
+
+Java 21、Spring Boot 4.2、Maven、SQL Server 2022、Flyway、Spring Data JPA、springdoc-openapi 3.x、JUnit 5、Testcontainers。
+
+- 套件版本交給 Spring Boot 管理，只有它沒管理的才自行指定。
+- 許多網路範例仍是 Spring Boot 3，starter 名稱與 Jackson 套件可能不同，請以 4.2 官方文件為準。
+- SQL Server 的型別、索引與鎖定寫法見 `docs/database.md`，不要套用 PostgreSQL 或 MySQL 語法。
+
+## 指令
+
+階段 1 建立骨架後才可使用。Finn 使用 Windows，以下為 PowerShell：
+
+```powershell
+docker compose up -d                                              # 啟動 SQL Server
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"       # 啟動應用程式
+.\mvnw.cmd test "-Dtest=ClassName"                                # 執行單一測試
+.\mvnw.cmd verify                                                 # 提交前執行全部檢查
+```
+
+Testcontainers 也需要 Docker Desktop 正在執行。
+
+## 結構
+
+依功能分套件，根套件為 `com.notifyhub`：
+
+```
+common/     錯誤處理、Clock、CurrentUserProvider
+template/   模板、渲染、則數計算
+quota/      額度帳戶與明細
+message/    單筆、批次、狀態轉換
+dispatch/   背景領取、重試、回收、送達查詢
+provider/   SmsProvider 與 mock
+report/     報表
+```
+
+每個功能內分為 `Controller` → `Service` → `Repository`。Controller 只處理 HTTP，不回傳 Entity；跨功能只呼叫對方的 Service。
+
+## 必守規則
+
+1. 企業 ID 只能來自 `CurrentUserProvider`，查詢業務資料一律帶 `organization_id`。背景程序則使用訊息本身的企業 ID。
+2. 呼叫供應商時不可持有資料庫交易。
+3. 狀態與額度在同一個交易內更新，並以條件式更新防止競爭；更新 0 筆就不可繼續動額度。
+4. `quota_transactions` 只新增，不修改也不刪除。
+5. 時間一律注入 `Clock`，不直接呼叫 `Instant.now()`；時間欄位用 `Instant`。
+6. 已合併的 Flyway migration 不可修改，只能新增。
+7. 併發與 SQL 行為用 Testcontainers 的 SQL Server 測試，不用 H2。
+8. 日誌不可出現完整號碼或簡訊內容。
+9. repo 是公開的，不可提交金鑰、真實號碼或影迷地的私有程式碼。
+
+## 會員模組：待補
+
+會員與 JWT 預計沿用「影迷地」，但程式碼尚未提供。不要猜測或自行實作；其他功能只依賴 `CurrentUserProvider`。假使用者只能在 `dev`、`test` profile 載入。
+
+## Git
+
+- 分支：`feature/<階段>-<簡短名稱>`，例如 `feature/2-templates`。不直接推送到 `main`。
+- commit 訊息用繁體中文，說明做了什麼與原因。
+- PR 描述寫上 `Closes #<issue 編號>`。
