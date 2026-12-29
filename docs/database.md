@@ -29,7 +29,7 @@ CREATE TABLE organizations (
 CREATE TABLE templates (
     id               bigint IDENTITY PRIMARY KEY,
     organization_id  bigint            NOT NULL REFERENCES organizations(id),
-    name             nvarchar(100)     NOT NULL,
+    name             nvarchar(100) COLLATE Japanese_XJIS_140_CI_AS_KS_WS NOT NULL,  -- 能區分表情符號
     content          nvarchar(1000)    NOT NULL,
     status           nvarchar(20)      NOT NULL DEFAULT 'DRAFT'
                      CHECK (status IN ('DRAFT', 'ACTIVE', 'ARCHIVED')),
@@ -145,7 +145,8 @@ CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
 
 - 字串一律用 `nvarchar`，並設定 `hibernate.use_nationalized_character_data=true`。JDBC driver 預設以 Unicode 傳送字串參數，欄位若為 `varchar`，隱含轉型可能讓索引失效。
 - 時間用 `datetimeoffset(6)`，對應 Java 的 `Instant`，一律寫入 UTC。
-- 預設定序通常不分大小寫，所以 `idempotency_key` 指定 `BIN2` 定序；模板名稱則維持不分大小寫。
+- 預設定序通常不分大小寫，所以 `idempotency_key` 指定 `BIN2` 定序。
+- 預設的 `SQL_Latin1_General_CP1_CI_AS` 會忽略表情符號，使「活動」與「活動🎉」被視為同名，`keyword=🎉` 也會符合所有模板。因此 `templates.name` 指定 `Japanese_XJIS_140_CI_AS_KS_WS`：名稱雖是日文，但能區分表情符號，且維持不分大小寫；全形與半形、平假名與片假名則視為不同。不要改用 `Latin1_General_100` 系列，它仍會把 ✅ 和 ⭐ 視為相同。
 - 查詢篩選索引時，`status` 條件要寫成常值而非參數，否則可能用不到索引。
 - 單一 SQL 最多約 2,100 個參數，批次寫入與 `IN` 查詢要分段。
 - 資料庫開啟 `READ_COMMITTED_SNAPSHOT`，減少報表查詢與發送互相等待。

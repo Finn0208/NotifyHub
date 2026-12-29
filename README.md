@@ -4,7 +4,7 @@
 
 簡訊供應商以介面加 mock 實作，不會發送真實簡訊。
 
-目前完成階段 1（專案骨架），尚無業務功能。
+目前完成階段 1（專案骨架）與階段 2（模板管理）。
 
 ## 本機啟動
 
@@ -31,7 +31,7 @@
 
 4. 開啟 Swagger UI：<http://localhost:8080/swagger-ui/index.html>
 
-`dev` profile 會載入示範企業與固定的假使用者。不使用 `dev` 時，須以 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD` 指定資料庫。
+`dev` profile 會載入示範企業與固定的假使用者。會員模組完成前，沒有 `dev` 或 `test` profile 時因為缺少目前使用者，應用程式會無法啟動。
 
 SQL Server 的密碼只在第一次啟動時設定。之後若要更換，可用 `docker compose down -v` 刪除本機資料庫後重新啟動。
 
