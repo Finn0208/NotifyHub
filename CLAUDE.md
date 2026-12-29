@@ -23,7 +23,7 @@ Java 25、Spring Boot 4.2、Maven、SQL Server 2022、Flyway、Spring Data JPA�
 
 ## 指令
 
-階段 1 建立骨架後才可使用。Finn 使用 Windows，以下為 PowerShell：
+第一次使用前，先依 `README.md` 建立 `.env`。Finn 使用 Windows，以下為 PowerShell：
 
 ```powershell
 docker compose up -d                                              # 啟動 SQL Server
@@ -33,6 +33,10 @@ docker compose up -d                                              # 啟動 SQL S
 ```
 
 Testcontainers 也需要 Docker Desktop 正在執行。
+
+## 日誌
+
+SLF4J 與 Spring Boot 預設的 Logback，全部設定在 `application.properties`，沒有 `logback-spring.xml`。輸出到主控台與 `logs/notifyhub.log`（相對於工作目錄，測試也寫入同一個檔案）。`com.notifyhub` 為 DEBUG，其餘為 INFO。
 
 ## 結構
 
