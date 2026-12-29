@@ -15,17 +15,18 @@
 
 ## 技術
 
-Java 21、Spring Boot 4.2、Maven、PostgreSQL、Flyway、Spring Data JPA、springdoc-openapi 3.x、JUnit 5、Testcontainers。
+Java 21、Spring Boot 4.2、Maven、SQL Server 2022、Flyway、Spring Data JPA、springdoc-openapi 3.x、JUnit 5、Testcontainers。
 
 - 套件版本交給 Spring Boot 管理，只有它沒管理的才自行指定。
 - 許多網路範例仍是 Spring Boot 3，starter 名稱與 Jackson 套件可能不同，請以 4.2 官方文件為準。
+- SQL Server 的型別、索引與鎖定寫法見 `docs/database.md`，不要套用 PostgreSQL 或 MySQL 語法。
 
 ## 指令
 
 階段 1 建立骨架後才可使用。Finn 使用 Windows，以下為 PowerShell：
 
 ```powershell
-docker compose up -d                                              # 啟動 PostgreSQL
+docker compose up -d                                              # 啟動 SQL Server
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"       # 啟動應用程式
 .\mvnw.cmd test "-Dtest=ClassName"                                # 執行單一測試
 .\mvnw.cmd verify                                                 # 提交前執行全部檢查
@@ -57,7 +58,7 @@ report/     報表
 4. `quota_transactions` 只新增，不修改也不刪除。
 5. 時間一律注入 `Clock`，不直接呼叫 `Instant.now()`；時間欄位用 `Instant`。
 6. 已合併的 Flyway migration 不可修改，只能新增。
-7. 併發與 SQL 行為用 Testcontainers 的 PostgreSQL 測試，不用 H2。
+7. 併發與 SQL 行為用 Testcontainers 的 SQL Server 測試，不用 H2。
 8. 日誌不可出現完整號碼或簡訊內容。
 9. repo 是公開的，不可提交金鑰、真實號碼或影迷地的私有程式碼。
 

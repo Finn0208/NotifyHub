@@ -18,7 +18,8 @@
 
 ## 階段 1：專案骨架
 
-- Spring Boot 專案、Maven Wrapper、`compose.yaml`（PostgreSQL）
+- Spring Boot 專案、Maven Wrapper、`compose.yaml`（SQL Server 2022 Developer，密碼由 `.env` 提供且不提交）
+- 建立 `notifyhub` 資料庫並開啟 `READ_COMMITTED_SNAPSHOT`（官方映像檔不會自動建立資料庫）
 - Flyway 建立 `organizations`，`dev` profile 載入示範企業
 - `CurrentUserProvider` 與僅限 `dev`、`test` 的固定使用者
 - 統一錯誤格式、Swagger UI、GitHub Actions 執行測試
