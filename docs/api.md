@@ -132,3 +132,6 @@
 | 422 | `INSUFFICIENT_QUOTA` | 額度不足 |
 | 422 | `INVALID_RECIPIENTS` | 號碼錯誤、重複或缺少變數 |
 | 422 | `MESSAGE_TOO_LONG` | 超過 5 段 |
+| 500 | `INTERNAL_ERROR` | 未預期的錯誤，不回傳內部細節 |
+
+其他由框架產生的錯誤，`code` 直接使用 HTTP 狀態名稱，例如 405 為 `METHOD_NOT_ALLOWED`。

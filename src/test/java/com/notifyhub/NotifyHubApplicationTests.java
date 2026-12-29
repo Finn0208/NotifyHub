@@ -1,0 +1,57 @@
+package com.notifyhub;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.notifyhub.common.CurrentUserProvider;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Import(TestDatabaseConfiguration.class)
+class NotifyHubApplicationTests {
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@Autowired
+	private MockMvc mvc;
+
+	@Autowired
+	private CurrentUserProvider currentUserProvider;
+
+	@Test
+	void databaseUsesReadCommittedSnapshot() {
+		assertThat(jdbc.queryForObject(
+				"SELECT is_read_committed_snapshot_on FROM sys.databases WHERE name = DB_NAME()", Boolean.class))
+			.isTrue();
+	}
+
+	@Test
+	void migrationCreatesOrganizationsWithoutDemoData() {
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM organizations WHERE name = N'示範企業'", Integer.class))
+			.isZero();
+	}
+
+	@Test
+	void fixedUserIsAvailable() {
+		assertThat(currentUserProvider.currentUser()).isNotNull();
+	}
+
+	@Test
+	void swaggerUiAndApiDocsAreAvailable() throws Exception {
+		mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+		mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andExpect(jsonPath("$.openapi").exists());
+	}
+
+}

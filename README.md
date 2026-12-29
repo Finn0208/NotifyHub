@@ -4,7 +4,46 @@
 
 簡訊供應商以介面加 mock 實作，不會發送真實簡訊。
 
-目前為規劃階段，尚無可執行的程式。
+目前完成階段 1（專案骨架），尚無業務功能。
+
+## 本機啟動
+
+需要 JDK 25 與執行中的 Docker Desktop。以下為 PowerShell，Bash 請改用 `cp` 與 `./mvnw`。
+
+1. 建立 `.env`，並填入自訂的 `MSSQL_SA_PASSWORD`（規則寫在檔案內）：
+
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+2. 啟動 SQL Server。第一次會下載映像檔，並自動建立 `notifyhub` 資料庫：
+
+   ```powershell
+   docker compose up -d
+   ```
+
+3. 啟動應用程式：
+
+   ```powershell
+   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+   ```
+
+4. 開啟 Swagger UI：<http://localhost:8080/swagger-ui/index.html>
+
+`dev` profile 會載入示範企業與固定的假使用者。不使用 `dev` 時，須以 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD` 指定資料庫。
+
+SQL Server 的密碼只在第一次啟動時設定。之後若要更換，可用 `docker compose down -v` 刪除本機資料庫後重新啟動。
+
+## 測試
+
+```powershell
+.\mvnw.cmd verify
+```
+
+測試以 Testcontainers 啟動自己的 SQL Server，不需要 `.env` 或 compose。
+
+## 文件
 
 - [需求規格](docs/requirements.md)
 - [資料表設計](docs/database.md)
