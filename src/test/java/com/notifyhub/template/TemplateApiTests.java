@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -190,6 +191,25 @@ class TemplateApiTests {
 
 		loginAs(createOrganization());
 		create("Welcome", "內容").andExpect(status().isCreated());
+	}
+
+	@Test
+	void namesDifferingOnlyByEmojiAreDistinct() throws Exception {
+		for (String name : List.of("活動", "活動😀", "活動🎉", "活動✅", "活動⭐")) {
+			create(name, "內容").andExpect(status().isCreated());
+		}
+		expectError(create("活動🎉", "內容"), 409, "DUPLICATE_NAME");
+	}
+
+	@Test
+	void emojiKeywordMatchesOnlyThatEmoji() throws Exception {
+		// 各名稱的文字不同，讓此測試不受名稱唯一性影響
+		for (String name : List.of("活動🎉", "一般", "笑臉😀", "完成✅", "星號⭐")) {
+			create(name, "內容").andExpect(status().isCreated());
+		}
+		mvc.perform(get(TEMPLATES).param("keyword", "🎉"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.items[*].name", contains("活動🎉")));
 	}
 
 	@Test
