@@ -15,7 +15,7 @@
 
 ## 技術
 
-Java 21、Spring Boot 4.2、Maven、SQL Server 2022、Flyway、Spring Data JPA、springdoc-openapi 3.x、JUnit 5、Testcontainers。
+Java 25、Spring Boot 4.2、Maven、SQL Server 2022、Flyway、Spring Data JPA、springdoc-openapi 3.x、JUnit 5、Testcontainers。
 
 - 套件版本交給 Spring Boot 管理，只有它沒管理的才自行指定。
 - 許多網路範例仍是 Spring Boot 3，starter 名稱與 Jackson 套件可能不同，請以 4.2 官方文件為準。
