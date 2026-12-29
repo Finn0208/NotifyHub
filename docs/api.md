@@ -3,7 +3,7 @@
 - 前綴為 `/api/v1`，格式為 JSON。實作後以 Swagger UI 為準，這裡是設計基準。
 - 除了會員相關端點，都需要登入；權限見 [requirements.md](requirements.md#2-角色與權限)。
 - 企業 ID 一律取自目前使用者，**不接受由請求傳入**。
-- 列表使用 `page`（從 0 開始）與 `size`（預設 20、上限 100），回傳 `items`、`page`、`size`、`totalItems`。
+- 列表使用 `page`（從 0 開始）與 `size`（預設 20、上限 100；`page` 上限 1,000,000），回傳 `items`、`page`、`size`、`totalItems`。
 - 標示 🔑 的端點必須帶 `Idempotency-Key` header。
 
 ## 端點
@@ -16,13 +16,16 @@
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/templates` | 列表，可用 `status`、`keyword` 篩選 |
+| GET | `/templates` | 列表，可用 `status`、`keyword`（比對名稱）篩選，新的在前 |
 | POST | `/templates` | 建立草稿 |
 | GET | `/templates/{id}` | 詳情，含內容中的變數名稱 |
-| PUT | `/templates/{id}` | 修改，需帶 `version` |
-| POST | `/templates/{id}/activate` | 啟用 |
-| POST | `/templates/{id}/archive` | 封存 |
-| POST | `/templates/{id}/preview` | 預覽內容、編碼與則數 |
+| PUT | `/templates/{id}` | 修改 `DRAFT` 或 `ACTIVE`，需帶 `version` |
+| POST | `/templates/{id}/activate` | 啟用 `DRAFT` |
+| POST | `/templates/{id}/archive` | 封存 `DRAFT` 或 `ACTIVE` |
+| POST | `/templates/{id}/preview` | 以 `variables` 預覽內容、編碼、字數（`length`）與則數，任何狀態皆可 |
+
+- 狀態不符回 `INVALID_STATE`。修改、啟用或封存時若同時被他人修改，回 `VERSION_CONFLICT`。
+- 預覽時缺少變數或值為空白回 `VALIDATION_FAILED`，`errors` 的 `field` 為 `variables.<名稱>`；超過 5 段回 `MESSAGE_TOO_LONG`。
 
 ### 發送
 

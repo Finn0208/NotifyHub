@@ -25,12 +25,13 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-	record ApiFieldError(String field, String message) {
-	}
-
 	@ExceptionHandler
 	ProblemDetail handleApiException(ApiException ex) {
-		return problem(ex.code());
+		ProblemDetail problem = problem(ex.code());
+		if (!ex.errors().isEmpty()) {
+			problem.setProperty("errors", ex.errors());
+		}
+		return problem;
 	}
 
 	@ExceptionHandler

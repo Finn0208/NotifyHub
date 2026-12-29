@@ -9,6 +9,10 @@ public enum ErrorCode {
 
 	VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "請求資料有誤"),
 	NOT_FOUND(HttpStatus.NOT_FOUND, "找不到資源"),
+	INVALID_STATE(HttpStatus.CONFLICT, "目前狀態不允許此操作"),
+	VERSION_CONFLICT(HttpStatus.CONFLICT, "資料已被他人修改"),
+	DUPLICATE_NAME(HttpStatus.CONFLICT, "名稱重複"),
+	MESSAGE_TOO_LONG(HttpStatus.UNPROCESSABLE_CONTENT, "簡訊內容過長"),
 	INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "系統發生錯誤");
 
 	private final HttpStatus status;
