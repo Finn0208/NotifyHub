@@ -132,11 +132,16 @@ interface MessageRepository extends Repository<Message, Long> {
 			""")
 	List<Long> lockDueReceipts(int limit, Instant now);
 
-	/** 以 next_receipt_check_at 作為領取期限，回傳資料庫實際存入的值。 */
+	/**
+	 * 以 next_receipt_check_at 作為領取期限，回傳資料庫實際存入的值。FORCESEEK 不可省略：資料表小時 SQL Server
+	 * 可能改為掃描叢集索引，去等待其他交易鎖住的列而造成死結。它須放在 CTE 內，不能直接寫在 UPDATE 的目標資料表。
+	 */
 	@Query(nativeQuery = true, value = """
-			UPDATE messages SET next_receipt_check_at = :leasedUntil
+			WITH due AS (
+			    SELECT * FROM messages WITH (FORCESEEK) WHERE id IN (:ids)
+			)
+			UPDATE due SET next_receipt_check_at = :leasedUntil
 			OUTPUT inserted.*
-			WHERE id IN (:ids)
 			""")
 	List<Message> leaseReceipts(Collection<Long> ids, Instant leasedUntil);
 

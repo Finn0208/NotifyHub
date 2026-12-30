@@ -177,6 +177,25 @@ class ReceiptCheckerTests {
 		});
 	}
 
+	/** 依主鍵更新若改用叢集索引掃描，會等待第一個交易鎖住的列；兩邊互等就會死結。 */
+	@Test
+	void secondCheckerDoesNotWaitForRowsLeasedByFirst() {
+		List<Long> ids = sendMany(120);
+		now.set(FIRST_CHECK);
+		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			List<ClaimedReceipt> first = receipts.claimDue(50, LEASE);
+			List<ClaimedReceipt> second = CompletableFuture.supplyAsync(() -> receipts.claimDue(50, LEASE))
+				.orTimeout(5, TimeUnit.SECONDS)
+				.join();
+			assertThat(first).hasSize(50);
+			assertThat(second).hasSize(50);
+			List<Long> claimed = new ArrayList<>();
+			first.forEach(receipt -> claimed.add(receipt.id()));
+			second.forEach(receipt -> claimed.add(receipt.id()));
+			assertThat(claimed).doesNotHaveDuplicates().isSubsetOf(ids);
+		});
+	}
+
 	/** 回傳尚無結果，讓訊息都維持 SENT，重複領取就不會被狀態條件掩蓋。 */
 	@Test
 	void concurrentCheckersQueryEachMessageOnce() throws Exception {

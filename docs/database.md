@@ -193,7 +193,7 @@ CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
 
 同樣分三步，呼叫 `queryStatus` 時不持有交易：
 
-1. 短交易：領取 `status = 'SENT'` 且 `next_receipt_check_at <= :now` 的訊息，每批最多 50 則，把 `next_receipt_check_at` 改為 2 分鐘後作為領取期限。鎖定提示與發送佇列相同，索引改為 `idx_messages_receipt`。這裡分成「選出並鎖定」與「依主鍵更新」兩句，不可合併成單一 `UPDATE`：它會修改正在掃描的索引鍵，使 SQL Server 先鎖住所有到期的訊息，其他程序就領不到。程式當機時，期限一到就能再次領取，不需另外回收。
+1. 短交易：領取 `status = 'SENT'` 且 `next_receipt_check_at <= :now` 的訊息，每批最多 50 則，把 `next_receipt_check_at` 改為 2 分鐘後作為領取期限。鎖定提示與發送佇列相同，索引改為 `idx_messages_receipt`。這裡分成「選出並鎖定」與「依主鍵更新」兩句，不可合併成單一 `UPDATE`：它會修改正在掃描的索引鍵，使 SQL Server 先鎖住所有到期的訊息，其他程序就領不到。依主鍵更新時必須使用 `FORCESEEK`：資料表小時，SQL Server 可能改為掃描叢集索引，去等待其他交易鎖住的列，兩個程序互等就會死結。提示要放在 CTE 內，直接寫在 `UPDATE` 的目標資料表會被 SQL Server 拒絕。程式當機時，期限一到就能再次領取，不需另外回收。
 2. 交易外：呼叫供應商，單次逾時 5 秒。
 3. 短交易：
    - 有結果：以 `id` 和 `status = 'SENT'` 為條件改為 `DELIVERED` 或 `UNDELIVERED`，寫入 `completed_at` 並清除 `next_receipt_check_at`。更新 0 筆代表已有最終結果，放棄這次的結果。不動額度。
