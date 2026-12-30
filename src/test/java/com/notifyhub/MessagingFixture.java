@@ -80,6 +80,11 @@ public record MessagingFixture(JdbcTemplate jdbc) {
 		return jdbc.queryForObject(sql, (row, index) -> List.of(row.getLong(1), row.getLong(2)), organizationId);
 	}
 
+	/** 不重複的號碼，末四碼都會由 mock 供應商接受。index 須小於 1000。 */
+	public static String phone(int index) {
+		return "0900" + (101000 + index);
+	}
+
 	public static <T> List<T> runConcurrently(List<Callable<T>> tasks) throws Exception {
 		try (ExecutorService executor = Executors.newFixedThreadPool(10)) {
 			List<T> results = new ArrayList<>();

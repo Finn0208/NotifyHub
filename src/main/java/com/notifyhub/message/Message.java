@@ -31,6 +31,9 @@ class Message {
 
 	private long templateId;
 
+	/** 單筆發送的訊息為 null；批次的訊息由 {@link MessageBulkRepository} 新增。 */
+	private Long batchId;
+
 	private String phone;
 
 	private String content;
@@ -76,8 +79,8 @@ class Message {
 	protected Message() {
 	}
 
-	Message(long organizationId, long templateId, String phone, RenderedContent rendered, String idempotencyKey,
-			String requestHash, long createdBy, Instant now) {
+	Message(long organizationId, long templateId, String phone, RenderedContent rendered, Instant scheduledAt,
+			String idempotencyKey, String requestHash, long createdBy, Instant now) {
 		this.organizationId = organizationId;
 		this.templateId = templateId;
 		this.phone = phone;
@@ -85,7 +88,8 @@ class Message {
 		this.encoding = rendered.encoding();
 		this.segments = rendered.segments();
 		this.status = MessageStatus.PENDING;
-		this.nextAttemptAt = now;
+		this.scheduledAt = scheduledAt;
+		this.nextAttemptAt = scheduledAt == null ? now : scheduledAt;
 		this.maxAttempts = ATTEMPTS_PER_ROUND;
 		this.idempotencyKey = idempotencyKey;
 		this.requestHash = requestHash;

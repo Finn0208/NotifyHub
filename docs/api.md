@@ -32,18 +32,23 @@
 | 方法 | 路徑 | 說明 |
 |---|---|---|
 | POST | `/messages` 🔑 | 單筆發送 |
-| GET | `/messages` | 列表，可用 `status`、`phone`、`from`、`to` 篩選，新的在前；`batchId` 於階段 6 加入 |
+| GET | `/messages` | 列表，可用 `status`、`phone`、`batchId`、`from`、`to` 篩選，新的在前 |
 | GET | `/messages/{id}` | 詳情，含內容、`attemptCount`、`lastErrorCode` 與每次嘗試紀錄 `attempts` |
 | POST | `/messages/{id}/cancel` | 取消未送出的訊息 |
 | POST | `/messages/{id}/retry` | 手動重試 `FAILED` 訊息 |
 | POST | `/batches` 🔑 | 批次發送 |
-| GET | `/batches` | 批次列表 |
+| GET | `/batches` | 批次列表，新的在前，不含各狀態數量 |
 | GET | `/batches/{id}` | 詳情與各狀態數量 |
 | POST | `/batches/{id}/cancel` | 取消批次中未送出的訊息 |
 
 - 單筆發送的 `Idempotency-Key` 最多 100 字。重送相同內容回原訊息（同樣是 202，`status` 為目前狀態），內容不同回 `IDEMPOTENCY_CONFLICT`；同一號碼的兩種寫法視為相同內容。
 - 模板不是 `ACTIVE` 回 `INVALID_STATE`。沒填 `templateId` 或 `phone` 回 `VALIDATION_FAILED`；號碼格式錯誤或缺少變數回 `INVALID_RECIPIENTS`，`field` 為 `phone` 或 `variables.<名稱>`。
-- `scheduledAt` 於階段 6 開放，在此之前帶了值會回 `VALIDATION_FAILED`。
+- 單筆與批次的 `scheduledAt` 選填，須在未來且不超過 90 天，否則回 `VALIDATION_FAILED`。重送時不再檢查，預約時間過後仍能取得原結果。
+- 批次的 `Idempotency-Key` 規則與單筆相同，內容包含名稱與收件人順序。重送回原批次的 `id`、`totalCount` 與 `reservedPoints`。
+- 批次的 `name` 必填、最多 100 字；`recipients` 為 1 至 1,000 筆，不符回 `VALIDATION_FAILED`。
+- 批次會檢查所有收件人後一次回傳錯誤，`field` 為 `recipients[3].phone`、`recipients[3].variables.<名稱>`，內容過長則為 `recipients[3]`。只有內容過長時回 `MESSAGE_TOO_LONG`，其他情況回 `INVALID_RECIPIENTS`。號碼正規化後才檢查重複，錯誤標示在後出現的那一筆。
+- 批次詳情的 `statusCounts` 列出所有狀態的數量，沒有訊息的狀態為 0。
+- 取消批次成功回批次詳情；沒有可取消的訊息回 `INVALID_STATE`。取消當下為 `PROCESSING` 的訊息不受影響，之後若變成 `RETRY_WAIT` 可再次取消。`cancelledAt` 保留第一次取消的時間。
 - 只有 `PENDING` 與 `RETRY_WAIT` 可以取消，其他狀態回 `INVALID_STATE`。成功回訊息詳情。
 - 只有 `FAILED` 可以手動重試，其他狀態（包括同時重試時後到的請求）回 `INVALID_STATE`。重試會重新預扣額度，不足時回 `INSUFFICIENT_QUOTA`，訊息維持 `FAILED`。成功回訊息詳情，`status` 為 `PENDING`，並清除上一輪的 `lastErrorCode` 與 `completedAt`。
 - `lastErrorCode` 是最近一次失敗的原因，沒有失敗過、已送出或手動重試後為 `null`。背景程序逾時未回寫而被回收時為 `ABANDONED`。

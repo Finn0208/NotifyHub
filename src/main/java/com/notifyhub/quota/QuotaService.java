@@ -3,6 +3,7 @@ package com.notifyhub.quota;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -19,8 +20,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * {@link #reserve}、{@link #capture}、{@link #release} 供其他模組使用，必須在呼叫端的交易內執行，
- * 讓訊息狀態與額度一起成功或復原。這三個方法不檢查同一則訊息是否重複扣款或退還，
+ * {@link #reserve}、{@link #capture}、{@link #release} 與整批的版本供其他模組使用，必須在呼叫端的交易內執行，
+ * 讓訊息狀態與額度一起成功或復原。這些方法不檢查同一則訊息是否重複扣款或退還，
  * 呼叫端須先以條件式更新改變訊息狀態，更新 0 筆就不可呼叫。
  */
 @Service
@@ -30,14 +31,17 @@ public class QuotaService {
 
 	private final QuotaTransactionRepository transactions;
 
+	private final QuotaTransactionBulkRepository bulkTransactions;
+
 	private final CurrentUserProvider currentUserProvider;
 
 	private final Clock clock;
 
 	QuotaService(QuotaAccountRepository accounts, QuotaTransactionRepository transactions,
-			CurrentUserProvider currentUserProvider, Clock clock) {
+			QuotaTransactionBulkRepository bulkTransactions, CurrentUserProvider currentUserProvider, Clock clock) {
 		this.accounts = accounts;
 		this.transactions = transactions;
+		this.bulkTransactions = bulkTransactions;
 		this.currentUserProvider = currentUserProvider;
 		this.clock = clock;
 	}
@@ -54,6 +58,19 @@ public class QuotaService {
 			throw new ApiException(ErrorCode.INSUFFICIENT_QUOTA);
 		}
 		record(organizationId, messageId, QuotaTransactionType.RESERVE, points, createdBy, now);
+	}
+
+	/**
+	 * 建立批次時預扣，帳戶只更新一次，再為每則訊息各寫一筆明細。
+	 * @throws ApiException 總額不足（{@link ErrorCode#INSUFFICIENT_QUOTA}）
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void reserveAll(long organizationId, List<MessagePoints> entries, long createdBy) {
+		Instant now = clock.instant();
+		if (accounts.reserve(organizationId, total(entries), now) == 0) {
+			throw new ApiException(ErrorCode.INSUFFICIENT_QUOTA);
+		}
+		bulkTransactions.insertAll(organizationId, entries, QuotaTransactionType.RESERVE, createdBy, now);
 	}
 
 	/** 供應商接受後正式扣款，由背景程序呼叫。 */
@@ -73,6 +90,16 @@ public class QuotaService {
 		Instant now = clock.instant();
 		requireReserved(accounts.release(organizationId, points, now), messageId);
 		record(organizationId, messageId, QuotaTransactionType.RELEASE, points, createdBy, now);
+	}
+
+	/** 取消批次時退還，只可傳入實際取消的訊息。帳戶只更新一次，再為每則訊息各寫一筆明細。 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void releaseAll(long organizationId, List<MessagePoints> entries, long createdBy) {
+		Instant now = clock.instant();
+		if (accounts.release(organizationId, total(entries), now) == 0) {
+			throw new IllegalStateException("Reserved quota is insufficient for " + entries.size() + " messages");
+		}
+		bulkTransactions.insertAll(organizationId, entries, QuotaTransactionType.RELEASE, createdBy, now);
 	}
 
 	@Transactional(readOnly = true)
@@ -116,6 +143,10 @@ public class QuotaService {
 		accounts.topUp(user.organizationId(), request.points(), now);
 		return QuotaTransactionResponse.from(transactions.save(QuotaTransaction.topUp(user.organizationId(),
 				request.points(), request.note(), idempotencyKey, user.memberId(), now)));
+	}
+
+	private static long total(List<MessagePoints> entries) {
+		return entries.stream().mapToLong(MessagePoints::points).sum();
 	}
 
 	private void record(long organizationId, long messageId, QuotaTransactionType type, long points, Long createdBy,

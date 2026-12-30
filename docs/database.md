@@ -47,13 +47,15 @@ CREATE TABLE message_batches (
     name             nvarchar(100)     NOT NULL,
     total_count      int               NOT NULL CHECK (total_count BETWEEN 1 AND 1000),
     scheduled_at     datetimeoffset(6),
-    cancelled_at     datetimeoffset(6),
+    cancelled_at     datetimeoffset(6),                     -- 第一次取消的時間
     idempotency_key  nvarchar(100) COLLATE Latin1_General_100_BIN2 NOT NULL,
     request_hash     nvarchar(64)      NOT NULL,            -- 請求內容的 SHA-256
     created_by       bigint            NOT NULL,
-    created_at       datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME(),
+    created_at       datetimeoffset(6) NOT NULL,            -- 由應用程式的 Clock 寫入，刻意不設預設值
     CONSTRAINT uq_batches_idempotency UNIQUE (organization_id, idempotency_key)
 );
+
+CREATE INDEX idx_batches_org_created ON message_batches (organization_id, created_at DESC, id DESC);
 
 CREATE TABLE messages (
     id                     bigint IDENTITY PRIMARY KEY,
@@ -149,6 +151,8 @@ CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
 - 預設的 `SQL_Latin1_General_CP1_CI_AS` 會忽略表情符號，使「活動」與「活動🎉」被視為同名，`keyword=🎉` 也會符合所有模板。因此 `templates.name` 指定 `Japanese_XJIS_140_CI_AS_KS_WS`：名稱雖是日文，但能區分表情符號，且維持不分大小寫；全形與半形、平假名與片假名則視為不同。不要改用 `Latin1_General_100` 系列，它仍會把 ✅ 和 ⭐ 視為相同。
 - 查詢篩選索引時，`status` 條件要寫成常值而非參數，否則可能用不到索引。
 - 單一 SQL 最多約 2,100 個參數，批次寫入與 `IN` 查詢要分段。
+- 多列 `INSERT` 的 `OUTPUT` 不保證順序與輸入相同，必須使用回傳的 ID 與欄位，不可依順序對應。
+- 重複鍵值與資料過長的錯誤訊息會帶出欄位值，可能包含完整號碼。因此關閉 Hibernate 的 `org.hibernate.orm.jdbc.error` logger，記錄例外時一律經過 `LogSafeException`。
 - 資料庫開啟 `READ_COMMITTED_SNAPSHOT`，減少報表查詢與發送互相等待。
 
 ## 發送佇列
@@ -185,6 +189,12 @@ CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
 
 手動重試時設 `max_attempts = attempt_count + 4`、`next_attempt_at` 為目前時間，嘗試編號持續遞增，並清除 `completed_at`、`last_error_code` 等上一輪的結果欄位，舊的失敗原因只保留在嘗試紀錄。以 `status = 'FAILED'` 為條件更新後才預扣額度，額度不足就整個復原。退避間隔依「本輪第幾次」計算：`attempt_count - (max_attempts - 4)`。
 
+### 批次
+
+建立批次在同一個交易內依序寫入批次、訊息、額度帳戶與明細。`IDENTITY` 主鍵使 Hibernate 只能逐筆寫入，因此訊息改用多列 `INSERT`，每段 200 筆。
+
+取消批次先更新 `message_batches.cancelled_at` 以鎖定批次，讓同時取消的請求依序執行，再以單一條件式更新取消 `PENDING` 與 `RETRY_WAIT` 的訊息，只退還 `OUTPUT` 實際回傳的訊息。與背景領取、單則取消同時發生時，每則只有一方成功。更新時以 `INDEX(uq_messages_batch_phone)` 只讀取該批次的訊息，避免掃描整張表去等待其他訊息的鎖。
+
 ## 額度
 
 | 類型 | available | reserved | 時機 |
@@ -202,7 +212,7 @@ SET available = available - :n, reserved = reserved + :n, updated_at = SYSUTCDAT
 WHERE organization_id = :orgId AND available >= :n;
 ```
 
-更新 0 筆即為額度不足。批次只更新帳戶一次，再為每則訊息各寫一筆明細。
+更新 0 筆即為額度不足。批次只更新帳戶一次，再為每則訊息各寫一筆明細。明細以 JDBC batch 送出單列 `INSERT`，每段 200 筆，不可改成多列 `VALUES`：SQL Server 檢查 `message_id` 外鍵時可能改為掃描整張 `messages`，等待其他交易鎖定的訊息，而那些交易正在等同一個額度帳戶，造成死結。
 
 帳戶在第一次加值時建立。加值會先鎖定帳戶（`UPDLOCK, HOLDLOCK`）再檢查 `idempotency_key`，因此同一企業的加值依序執行，同時重送也只入帳一次。
 

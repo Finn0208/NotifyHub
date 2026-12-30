@@ -3,6 +3,7 @@ package com.notifyhub.dispatch;
 import java.time.Clock;
 import java.time.Instant;
 
+import com.notifyhub.common.LogSafeException;
 import com.notifyhub.message.ClaimedMessage;
 import com.notifyhub.message.MessageClaimService;
 import org.slf4j.Logger;
@@ -56,7 +57,7 @@ class MessageRecovery {
 			return recovered;
 		}
 		catch (RuntimeException ex) {
-			log.error("Message {} could not be recovered", message.id(), ex);
+			log.error("Message {} could not be recovered", message.id(), LogSafeException.of(ex));
 			return false;
 		}
 	}
