@@ -75,14 +75,14 @@ class MessageService {
 	}
 
 	@Transactional(readOnly = true)
-	PageResponse<MessageResponse> list(MessageStatus status, String phone, Instant from, Instant to, int page,
-			int size) {
+	PageResponse<MessageResponse> list(MessageStatus status, String phone, Long batchId, Instant from, Instant to,
+			int page, int size) {
 		TimeRange range = TimeRange.of(from, to);
 		Set<MessageStatus> statuses = status == null ? EnumSet.allOf(MessageStatus.class) : EnumSet.of(status);
 		String phonePattern = phone == null ? "%" : normalize(phone, ErrorCode.VALIDATION_FAILED);
 		Sort newestFirst = Sort.by(Sort.Direction.DESC, "createdAt", "id");
-		return PageResponse.of(messages.search(organizationId(), statuses, phonePattern, range.from(), range.to(),
-				PageRequest.of(page, size, newestFirst)), MessageResponse::from);
+		return PageResponse.of(messages.search(organizationId(), statuses, phonePattern, batchId, range.from(),
+				range.to(), PageRequest.of(page, size, newestFirst)), MessageResponse::from);
 	}
 
 	@Transactional(readOnly = true)
@@ -131,10 +131,12 @@ class MessageService {
 	}
 
 	private MessageResponse create(CurrentUser user, String idempotencyKey, String hash, SendMessageRequest request) {
+		Instant now = clock.instant();
+		RequestValues.requireValidSchedule(request.scheduledAt(), now);
 		String phone = normalize(request.phone(), ErrorCode.INVALID_RECIPIENTS);
 		RenderedContent rendered = templates.renderActive(request.templateId(), request.variables());
 		Message message = messages.saveAndFlush(new Message(user.organizationId(), request.templateId(), phone,
-				rendered, idempotencyKey, hash, user.memberId(), clock.instant()));
+				rendered, request.scheduledAt(), idempotencyKey, hash, user.memberId(), now));
 		quota.reserve(user.organizationId(), message.getId(), message.getSegments(), user.memberId());
 		return MessageResponse.from(message);
 	}
@@ -151,7 +153,7 @@ class MessageService {
 	private static String normalize(String phone, ErrorCode code) {
 		return PhoneNumber.normalize(phone)
 			.orElseThrow(() -> new ApiException(code,
-					List.of(new ApiFieldError("phone", "號碼格式須為 09xxxxxxxx 或 +8869xxxxxxxx"))));
+					List.of(new ApiFieldError("phone", PhoneNumber.FORMAT_MESSAGE))));
 	}
 
 }

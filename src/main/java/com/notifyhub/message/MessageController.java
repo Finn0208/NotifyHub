@@ -39,11 +39,12 @@ class MessageController {
 	// page 設上限，避免 page × size 超過 JPA 可用的 int 範圍
 	@GetMapping
 	PageResponse<MessageResponse> list(@RequestParam(required = false) MessageStatus status,
-			@RequestParam(required = false) String phone, @RequestParam(required = false) Instant from,
+			@RequestParam(required = false) String phone, @RequestParam(required = false) Long batchId,
+			@RequestParam(required = false) Instant from,
 			@RequestParam(required = false) Instant to,
 			@RequestParam(defaultValue = "0") @Min(0) @Max(1_000_000) int page,
 			@RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-		return service.list(status, phone, from, to, page, size);
+		return service.list(status, phone, batchId, from, to, page, size);
 	}
 
 	@GetMapping("/{id}")

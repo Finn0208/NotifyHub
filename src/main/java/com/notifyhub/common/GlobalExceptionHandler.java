@@ -36,7 +36,7 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler
 	ProblemDetail handleUnexpected(Exception ex) {
-		log.error("Unhandled exception", ex);
+		log.error("Unhandled exception", LogSafeException.of(ex));
 		return problem(ErrorCode.INTERNAL_ERROR);
 	}
 
@@ -73,7 +73,7 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers,
 			HttpStatusCode status, WebRequest request) {
 		if (status.is5xxServerError()) {
-			log.error("Request handling failed", ex);
+			log.error("Request handling failed", LogSafeException.of(ex));
 		}
 		ResponseEntity<Object> response = super.handleExceptionInternal(ex, body, headers, status, request);
 		if (response != null && response.getBody() instanceof ProblemDetail problem) {

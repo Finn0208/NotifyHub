@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import com.notifyhub.common.LogSafeException;
 import com.notifyhub.message.AttemptFailure;
 import com.notifyhub.message.ClaimedMessage;
 import com.notifyhub.message.MessageClaimService;
@@ -72,7 +73,7 @@ class MessageDispatcher {
 		}
 		catch (RuntimeException ex) {
 			// 結果不明，不可動額度；訊息留在 PROCESSING，逾時後由 MessageRecovery 處理
-			log.error("Message {} result could not be saved", message.id(), ex);
+			log.error("Message {} result could not be saved", message.id(), LogSafeException.of(ex));
 		}
 	}
 

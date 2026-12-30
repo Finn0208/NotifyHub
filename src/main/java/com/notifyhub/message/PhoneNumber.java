@@ -9,6 +9,8 @@ import java.util.regex.Pattern;
  */
 final class PhoneNumber {
 
+	static final String FORMAT_MESSAGE = "號碼格式須為 09xxxxxxxx 或 +8869xxxxxxxx";
+
 	private static final Pattern MOBILE = Pattern.compile("(?:0|\\+886)(9[0-9]{8})");
 
 	private PhoneNumber() {

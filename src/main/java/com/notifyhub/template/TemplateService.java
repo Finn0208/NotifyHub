@@ -83,7 +83,8 @@ public class TemplateService {
 
 	@Transactional(readOnly = true)
 	PreviewResponse preview(long id, PreviewRequest request) {
-		RenderedContent rendered = render(find(id), request.variables(), ErrorCode.VALIDATION_FAILED);
+		RenderedContent rendered = render(new TemplateContent(find(id).getContent()), request.variables(),
+				ErrorCode.VALIDATION_FAILED);
 		return new PreviewResponse(rendered.content(), rendered.encoding(), rendered.length(), rendered.segments());
 	}
 
@@ -93,16 +94,24 @@ public class TemplateService {
 	 */
 	@Transactional(readOnly = true)
 	public RenderedContent renderActive(long id, Map<String, String> variables) {
+		return getActive(id).render(variables);
+	}
+
+	/**
+	 * 供批次發送使用，只查詢一次模板。
+	 * @throws ApiException 模板不存在或狀態不符
+	 */
+	@Transactional(readOnly = true)
+	public ActiveTemplate getActive(long id) {
 		Template template = find(id);
 		if (template.getStatus() != TemplateStatus.ACTIVE) {
 			throw new ApiException(ErrorCode.INVALID_STATE);
 		}
-		return render(template, variables, ErrorCode.INVALID_RECIPIENTS);
+		return new ActiveTemplate(new TemplateContent(template.getContent()));
 	}
 
-	private static RenderedContent render(Template template, Map<String, String> variables,
+	static RenderedContent render(TemplateContent content, Map<String, String> variables,
 			ErrorCode missingVariableCode) {
-		TemplateContent content = new TemplateContent(template.getContent());
 		List<ApiFieldError> errors = content.missingVariables(variables)
 			.stream()
 			.map(name -> new ApiFieldError("variables." + name, "缺少變數或值為空白"))

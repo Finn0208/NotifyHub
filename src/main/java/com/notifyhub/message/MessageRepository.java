@@ -24,14 +24,25 @@ interface MessageRepository extends Repository<Message, Long> {
 
 	Optional<Message> findByOrganizationIdAndIdempotencyKey(long organizationId, String idempotencyKey);
 
-	/** phonePattern 是 LIKE 樣式，正規化後的號碼不含萬用字元。 */
+	/** phonePattern 是 LIKE 樣式，正規化後的號碼不含萬用字元；batchId 為 null 代表不篩選。 */
 	@Query("""
 			SELECT m FROM Message m
 			WHERE m.organizationId = :organizationId AND m.status IN :statuses AND m.phone LIKE :phonePattern
+			AND (:batchId IS NULL OR m.batchId = :batchId)
 			AND m.createdAt >= :from AND m.createdAt < :to
 			""")
-	Page<Message> search(long organizationId, Collection<MessageStatus> statuses, String phonePattern, Instant from,
-			Instant to, Pageable pageable);
+	Page<Message> search(long organizationId, Collection<MessageStatus> statuses, String phonePattern, Long batchId,
+			Instant from, Instant to, Pageable pageable);
+
+	@Query("""
+			SELECT new com.notifyhub.message.StatusCount(m.status, COUNT(m)) FROM Message m
+			WHERE m.batchId = :batchId AND m.organizationId = :organizationId
+			GROUP BY m.status
+			""")
+	List<StatusCount> countByStatus(long batchId, long organizationId);
+
+	@Query("SELECT SUM(m.segments) FROM Message m WHERE m.batchId = :batchId AND m.organizationId = :organizationId")
+	long sumSegmentsByBatch(long batchId, long organizationId);
 
 	/**
 	 * 領取到期的訊息。鎖定提示不可省略，status 也須維持常值，理由見 docs/database.md 的「發送佇列」。
