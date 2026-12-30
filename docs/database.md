@@ -100,17 +100,17 @@ CREATE INDEX idx_messages_receipt ON messages (next_receipt_check_at)
 CREATE INDEX idx_messages_org_created ON messages (organization_id, created_at DESC, id DESC);
 
 CREATE TABLE message_attempts (
-    id             bigint IDENTITY PRIMARY KEY,
+    id             bigint IDENTITY   NOT NULL PRIMARY KEY NONCLUSTERED,
     message_id     bigint            NOT NULL REFERENCES messages(id),
     attempt_no     int               NOT NULL,
     result         nvarchar(20)      NOT NULL DEFAULT 'STARTED'
                    CHECK (result IN ('STARTED', 'ACCEPTED', 'RETRYABLE_ERROR',
                                      'PERMANENT_ERROR', 'ABANDONED')),
     error_code     nvarchar(50),
-    error_message  nvarchar(500),
-    started_at     datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME(),
+    error_message  nvarchar(500),                           -- 不可含有完整號碼或簡訊內容
+    started_at     datetimeoffset(6) NOT NULL,              -- 由應用程式的 Clock 寫入，刻意不設預設值
     finished_at    datetimeoffset(6),
-    CONSTRAINT uq_attempts_no UNIQUE (message_id, attempt_no)
+    CONSTRAINT uq_attempts_no UNIQUE CLUSTERED (message_id, attempt_no)
 );
 
 CREATE TABLE quota_accounts (
@@ -174,14 +174,16 @@ CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
 
    `READPAST` 會跳過其他 worker 已鎖定的資料列，`UPDLOCK` 避免兩個 worker 選到同一列。
    `INDEX` 提示不可省略：少了它，SQL Server 可能掃描整張表再排序，把所有待發訊息都鎖住，其他 worker 就領不到訊息。
-   `:now` 與 `:lockedUntil` 都來自應用程式的 `Clock`；`next_attempt_at`、`locked_until`、`created_at` 也由它寫入，不可混用資料庫時間，否則兩邊時鐘有誤差時會提早或延後領取。`status` 條件維持常值。
+   `:now` 與 `:lockedUntil` 都來自應用程式的 `Clock`；`next_attempt_at`、`locked_until`、`created_at` 與嘗試紀錄的時間也由它寫入，不可混用資料庫時間，否則兩邊時鐘有誤差時會提早或延後領取。`status` 條件維持常值。
 
 2. 交易外：呼叫供應商。單次逾時設 5 秒，並控制每批數量與平行度，使整批能在 2 分鐘內完成。
-3. 短交易：以 `id`、`status = 'PROCESSING'` 和 `claim_token` 為條件更新結果，同時更新嘗試紀錄與額度。更新 0 筆代表已被其他程序接手，必須放棄結果，不可動額度。所有流程都先更新訊息、再更新額度帳戶，以相同順序取得鎖。
+3. 短交易：以 `id`、`status = 'PROCESSING'` 和 `claim_token` 為條件更新結果，同時更新嘗試紀錄與額度。更新 0 筆代表已被其他程序接手，必須放棄結果，不可動額度。所有流程都依訊息、嘗試紀錄、額度帳戶的順序更新，以相同順序取得鎖。
 
-`locked_until` 過期的訊息由另一個排程回收：把該次嘗試標為 `ABANDONED`，未達 `max_attempts` 則改為 `RETRY_WAIT`，否則改為 `FAILED` 並退還額度。
+`locked_until` 過期的訊息由另一個排程回收：把該次嘗試標為 `ABANDONED`，未達 `max_attempts` 則改為 `RETRY_WAIT`，否則改為 `FAILED` 並退還額度，`last_error_code` 都記為 `ABANDONED`。重試時間套用相同的退避間隔。回收以 `id`、`status = 'PROCESSING'`、`claim_token` 和 `locked_until <= :now` 為條件更新並清除 `claim_token`，因此與原本的 worker 同時回寫時只有一方成功；更新 0 筆就不可動嘗試紀錄與額度。階段 4 領取的訊息沒有嘗試紀錄，回收時照常處理，不補造紀錄。
 
-手動重試時設 `max_attempts = attempt_count + 4`、`next_attempt_at` 為目前時間，嘗試編號持續遞增。退避間隔依「本輪第幾次」計算：`attempt_count - (max_attempts - 4)`。
+`message_attempts` 以 `(message_id, attempt_no)` 為叢集索引，回寫時直接定位單一資料列，不會因資料表很小而改用掃描，去等待其他訊息的鎖。`error_message` 只存固定說明或例外類別，不存供應商例外的原始訊息，因為其中可能有號碼或內容。
+
+手動重試時設 `max_attempts = attempt_count + 4`、`next_attempt_at` 為目前時間，嘗試編號持續遞增，並清除 `completed_at`、`last_error_code` 等上一輪的結果欄位，舊的失敗原因只保留在嘗試紀錄。以 `status = 'FAILED'` 為條件更新後才預扣額度，額度不足就整個復原。退避間隔依「本輪第幾次」計算：`attempt_count - (max_attempts - 4)`。
 
 ## 額度
 

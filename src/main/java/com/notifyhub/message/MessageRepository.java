@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
@@ -66,13 +67,43 @@ interface MessageRepository extends Repository<Message, Long> {
 			""")
 	int markSent(long id, UUID claimToken, String provider, String providerMessageId, Instant now);
 
+	/** 發送失敗。status 為 RETRY_WAIT 時帶 nextAttemptAt，為 FAILED 時帶 completedAt，另一個為 null。 */
 	@Modifying
 	@Query("""
 			UPDATE Message m
-			SET m.status = FAILED, m.lastErrorCode = :errorCode, m.completedAt = :now,
-			    m.nextAttemptAt = NULL, m.claimToken = NULL, m.lockedUntil = NULL
+			SET m.status = :status, m.lastErrorCode = :errorCode, m.nextAttemptAt = :nextAttemptAt,
+			    m.completedAt = :completedAt, m.claimToken = NULL, m.lockedUntil = NULL
 			WHERE m.id = :id AND m.status = PROCESSING AND m.claimToken = :claimToken
 			""")
-	int markFailed(long id, UUID claimToken, String errorCode, Instant now);
+	int markUnsuccessful(long id, UUID claimToken, MessageStatus status, String errorCode, Instant nextAttemptAt,
+			Instant completedAt);
+
+	@Query("""
+			SELECT m FROM Message m WHERE m.status = PROCESSING AND m.lockedUntil <= :now
+			ORDER BY m.lockedUntil, m.id
+			""")
+	List<Message> findExpired(Instant now, Limit limit);
+
+	/** 與 {@link #markUnsuccessful} 相同，但只處理領取已逾時的訊息。 */
+	@Modifying
+	@Query("""
+			UPDATE Message m
+			SET m.status = :status, m.lastErrorCode = :errorCode, m.nextAttemptAt = :nextAttemptAt,
+			    m.completedAt = :completedAt, m.claimToken = NULL, m.lockedUntil = NULL
+			WHERE m.id = :id AND m.status = PROCESSING AND m.claimToken = :claimToken AND m.lockedUntil <= :now
+			""")
+	int recover(long id, UUID claimToken, MessageStatus status, String errorCode, Instant nextAttemptAt,
+			Instant completedAt, Instant now);
+
+	/** 手動重試，開始新的一輪並清除上一輪的結果；舊的失敗原因保留在嘗試紀錄。 */
+	@Modifying
+	@Query("""
+			UPDATE Message m
+			SET m.status = PENDING, m.maxAttempts = m.attemptCount + :attemptsPerRound, m.nextAttemptAt = :now,
+			    m.completedAt = NULL, m.lastErrorCode = NULL, m.provider = NULL, m.providerMessageId = NULL,
+			    m.sentAt = NULL
+			WHERE m.id = :id AND m.organizationId = :organizationId AND m.status = FAILED
+			""")
+	int retry(long id, long organizationId, int attemptsPerRound, Instant now);
 
 }

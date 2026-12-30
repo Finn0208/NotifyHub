@@ -56,4 +56,9 @@ class MessageController {
 		return service.cancel(id);
 	}
 
+	@PostMapping("/{id}/retry")
+	MessageDetailResponse retry(@PathVariable long id) {
+		return service.retry(id);
+	}
+
 }

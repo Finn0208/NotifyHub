@@ -1,10 +1,13 @@
 package com.notifyhub.dispatch;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import com.notifyhub.message.AttemptFailure;
 import com.notifyhub.message.ClaimedMessage;
 import com.notifyhub.message.MessageClaimService;
 import com.notifyhub.provider.SendResult;
@@ -34,9 +37,15 @@ class MessageDispatcher {
 
 	private final SmsProvider provider;
 
-	MessageDispatcher(MessageClaimService claims, SmsProvider provider) {
+	private final RetryPolicy retryPolicy;
+
+	private final Clock clock;
+
+	MessageDispatcher(MessageClaimService claims, SmsProvider provider, RetryPolicy retryPolicy, Clock clock) {
 		this.claims = claims;
 		this.provider = provider;
+		this.retryPolicy = retryPolicy;
+		this.clock = clock;
 	}
 
 	/**
@@ -57,40 +66,44 @@ class MessageDispatcher {
 
 	private void process(ClaimedMessage message) {
 		try {
-			SendResult result = send(message);
-			if (!complete(message, result)) {
+			if (!sendAndSave(message)) {
 				log.warn("Message {} result discarded, claim is no longer valid", message.id());
 			}
 		}
 		catch (RuntimeException ex) {
-			// 結果不明，不可動額度；訊息留在 PROCESSING，等階段 5 的回收處理
+			// 結果不明，不可動額度；訊息留在 PROCESSING，逾時後由 MessageRecovery 處理
 			log.error("Message {} result could not be saved", message.id(), ex);
 		}
 	}
 
-	private SendResult send(ClaimedMessage message) {
+	private boolean sendAndSave(ClaimedMessage message) {
+		SendResult result;
 		try {
-			return provider
+			result = provider
 				.send(new SmsRequest(message.id(), message.phone(), message.content(), message.attemptInRound()));
 		}
 		catch (RuntimeException ex) {
-			// 例外訊息可能含有號碼或內容，只記錄類別
-			log.warn("Message {} provider threw {}", message.id(), ex.getClass().getName());
-			return new SendResult.Rejected(SmsErrorCode.PROVIDER_UNAVAILABLE);
+			// 例外訊息可能含有號碼或內容，日誌與資料庫都只記錄類別
+			String exceptionType = ex.getClass().getName();
+			log.warn("Message {} provider threw {}", message.id(), exceptionType);
+			return saveFailure(message, SmsErrorCode.PROVIDER_UNAVAILABLE, "Provider threw " + exceptionType);
 		}
-	}
-
-	private boolean complete(ClaimedMessage message, SendResult result) {
 		return switch (result) {
 			case SendResult.Accepted accepted -> {
 				log.debug("Message {} to {} accepted", message.id(), message.maskedPhone());
 				yield claims.markSent(message, accepted.provider(), accepted.providerMessageId());
 			}
-			case SendResult.Rejected rejected -> {
-				log.info("Message {} to {} rejected: {}", message.id(), message.maskedPhone(), rejected.errorCode());
-				yield claims.markFailed(message, rejected.errorCode().name());
-			}
+			case SendResult.Rejected rejected -> saveFailure(message, rejected.errorCode(), null);
 		};
+	}
+
+	private boolean saveFailure(ClaimedMessage message, SmsErrorCode errorCode, String errorMessage) {
+		boolean retry = errorCode.isRetryable() && !message.lastInRound();
+		Instant nextAttemptAt = retry ? clock.instant().plus(retryPolicy.delayAfter(message.attemptInRound())) : null;
+		log.info("Message {} to {} rejected: {}, next attempt at {}", message.id(), message.maskedPhone(), errorCode,
+				nextAttemptAt);
+		return claims.markUnsuccessful(message,
+				new AttemptFailure(errorCode.isRetryable(), errorCode.name(), errorMessage), nextAttemptAt);
 	}
 
 }
