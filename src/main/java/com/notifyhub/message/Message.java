@@ -64,6 +64,9 @@ class Message {
 
 	private String lastErrorCode;
 
+	/** 下次查詢送達結果的時間，查詢中則為領取期限；SENT 時為 null 代表已停止查詢。 */
+	private Instant nextReceiptCheckAt;
+
 	private Instant sentAt;
 
 	private Instant completedAt;
@@ -150,8 +153,16 @@ class Message {
 		return claimToken;
 	}
 
+	String getProviderMessageId() {
+		return providerMessageId;
+	}
+
 	String getLastErrorCode() {
 		return lastErrorCode;
+	}
+
+	Instant getNextReceiptCheckAt() {
+		return nextReceiptCheckAt;
 	}
 
 	Instant getSentAt() {

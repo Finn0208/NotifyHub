@@ -73,10 +73,12 @@ interface MessageRepository extends Repository<Message, Long> {
 	@Query("""
 			UPDATE Message m
 			SET m.status = SENT, m.provider = :provider, m.providerMessageId = :providerMessageId, m.sentAt = :now,
-			    m.lastErrorCode = NULL, m.nextAttemptAt = NULL, m.claimToken = NULL, m.lockedUntil = NULL
+			    m.nextReceiptCheckAt = :nextReceiptCheckAt, m.lastErrorCode = NULL, m.nextAttemptAt = NULL,
+			    m.claimToken = NULL, m.lockedUntil = NULL
 			WHERE m.id = :id AND m.status = PROCESSING AND m.claimToken = :claimToken
 			""")
-	int markSent(long id, UUID claimToken, String provider, String providerMessageId, Instant now);
+	int markSent(long id, UUID claimToken, String provider, String providerMessageId, Instant now,
+			Instant nextReceiptCheckAt);
 
 	/** 發送失敗。status 為 RETRY_WAIT 時帶 nextAttemptAt，為 FAILED 時帶 completedAt，另一個為 null。 */
 	@Modifying
@@ -116,5 +118,49 @@ interface MessageRepository extends Repository<Message, Long> {
 			WHERE m.id = :id AND m.organizationId = :organizationId AND m.status = FAILED
 			""")
 	int retry(long id, long organizationId, int attemptsPerRound, Instant now);
+
+	/**
+	 * 選出並鎖定到了查詢時間的訊息，須在同一個交易內接著呼叫 {@link #leaseReceipts}。不可合併成單一 UPDATE：
+	 * 它會修改正在掃描的索引鍵，使 SQL Server 先鎖住所有到期的訊息，其他程序就領不到。
+	 * provider_message_id 不在索引內，會連同主鍵列一起以 READPAST 鎖定，因此不會與正在回寫的程序互相等待。
+	 */
+	@Query(nativeQuery = true, value = """
+			SELECT TOP (:limit) id
+			FROM messages WITH (UPDLOCK, READPAST, ROWLOCK, INDEX(idx_messages_receipt))
+			WHERE status = 'SENT' AND next_receipt_check_at <= :now AND provider_message_id IS NOT NULL
+			ORDER BY next_receipt_check_at
+			""")
+	List<Long> lockDueReceipts(int limit, Instant now);
+
+	/**
+	 * 以 next_receipt_check_at 作為領取期限，回傳資料庫實際存入的值。FORCESEEK 不可省略：資料表小時 SQL Server
+	 * 可能改為掃描叢集索引，去等待其他交易鎖住的列而造成死結。它須放在 CTE 內，不能直接寫在 UPDATE 的目標資料表。
+	 */
+	@Query(nativeQuery = true, value = """
+			WITH due AS (
+			    SELECT * FROM messages WITH (FORCESEEK) WHERE id IN (:ids)
+			)
+			UPDATE due SET next_receipt_check_at = :leasedUntil
+			OUTPUT inserted.*
+			""")
+	List<Message> leaseReceipts(Collection<Long> ids, Instant leasedUntil);
+
+	/** status 為 DELIVERED 或 UNDELIVERED，寫入後不可再改變。 */
+	@Modifying
+	@Query("""
+			UPDATE Message m
+			SET m.status = :status, m.completedAt = :now, m.nextReceiptCheckAt = NULL
+			WHERE m.id = :id AND m.status = SENT
+			""")
+	int completeReceipt(long id, MessageStatus status, Instant now);
+
+	/** leasedUntil 須為 {@link #leaseReceipts} 回傳的值；nextCheckAt 為 null 代表停止查詢。 */
+	@Modifying
+	@Query("""
+			UPDATE Message m
+			SET m.nextReceiptCheckAt = :nextCheckAt
+			WHERE m.id = :id AND m.status = SENT AND m.nextReceiptCheckAt = :leasedUntil
+			""")
+	int rescheduleReceipt(long id, Instant leasedUntil, Instant nextCheckAt);
 
 }

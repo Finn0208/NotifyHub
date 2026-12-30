@@ -33,10 +33,11 @@ public record MessagingFixture(JdbcTemplate jdbc) {
 				organizationId, content, status);
 	}
 
-	/** 領取與回收不分企業，先排除其他測試留下的訊息。 */
+	/** 領取、回收與送達查詢不分企業，先排除其他測試留下的訊息。 */
 	public void excludeExistingMessagesFromDispatch() {
 		jdbc.update("UPDATE messages SET next_attempt_at = NULL WHERE status IN ('PENDING', 'RETRY_WAIT')");
 		jdbc.update("UPDATE messages SET locked_until = NULL WHERE status = 'PROCESSING'");
+		jdbc.update("UPDATE messages SET next_receipt_check_at = NULL WHERE status = 'SENT'");
 	}
 
 	public String status(long messageId) {

@@ -7,7 +7,7 @@ import com.notifyhub.template.SmsEncoding;
 
 /**
  * @param lastErrorCode 最近一次失敗的原因，沒有失敗過、已送出或手動重試後為 null
- * @param completedAt 失敗或取消的時間
+ * @param completedAt 送達、未送達、失敗或取消的時間，SENT 時為 null
  * @param attempts 所有嘗試紀錄，舊的在前
  */
 record MessageDetailResponse(long id, long templateId, MessageStatus status, String phone, String content,

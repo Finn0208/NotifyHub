@@ -49,13 +49,14 @@ public class MessageClaimService {
 	}
 
 	/**
-	 * 供應商已接受，正式扣款。
+	 * 供應商已接受，正式扣款並排定送達查詢。
 	 * @return false 代表這次領取已失效，結果被放棄
 	 */
 	@Transactional
 	public boolean markSent(ClaimedMessage message, String provider, String providerMessageId) {
 		Instant now = clock.instant();
-		if (messages.markSent(message.id(), message.claimToken(), provider, providerMessageId, now) == 0) {
+		if (messages.markSent(message.id(), message.claimToken(), provider, providerMessageId, now,
+				ReceiptSchedule.firstCheckAt(now)) == 0) {
 			return false;
 		}
 		finishAttempt(message, AttemptResult.ACCEPTED, null, null, now);
