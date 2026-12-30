@@ -14,7 +14,7 @@ import org.springframework.test.context.DynamicPropertySource;
 /**
  * 使用獨立資料庫，避免 dev 的示範資料與 migration 紀錄影響其他測試。
  */
-@SpringBootTest
+@SpringBootTest(properties = "notifyhub.dispatch.enabled=false")
 @ActiveProfiles("dev")
 class DevProfileTests {
 

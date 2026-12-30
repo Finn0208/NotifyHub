@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -165,13 +166,15 @@ class QuotaTests {
 	@Test
 	void reservedPointsAreCapturedOrReleased() {
 		givenQuota(10);
-		inTransaction(() -> service.reserve(organizationId, 1, 4, MEMBER_ID));
+		long first = createMessage();
+		long second = createMessage();
+		inTransaction(() -> service.reserve(organizationId, first, 4, MEMBER_ID));
 		assertBalance(6, 4);
-		inTransaction(() -> service.reserve(organizationId, 2, 6, MEMBER_ID));
+		inTransaction(() -> service.reserve(organizationId, second, 6, MEMBER_ID));
 		assertBalance(0, 10);
-		inTransaction(() -> service.capture(organizationId, 1, 4));
+		inTransaction(() -> service.capture(organizationId, first, 4));
 		assertBalance(0, 6);
-		inTransaction(() -> service.release(organizationId, 2, 6, null));
+		inTransaction(() -> service.release(organizationId, second, 6, null));
 		assertBalance(6, 0);
 	}
 
@@ -186,19 +189,21 @@ class QuotaTests {
 	@Test
 	void cannotCaptureOrReleaseMoreThanReserved() {
 		givenQuota(10);
-		inTransaction(() -> service.reserve(organizationId, 1, 3, MEMBER_ID));
+		long messageId = createMessage();
+		inTransaction(() -> service.reserve(organizationId, messageId, 3, MEMBER_ID));
 		assertThatIllegalStateException()
-			.isThrownBy(() -> inTransaction(() -> service.capture(organizationId, 1, 4)));
+			.isThrownBy(() -> inTransaction(() -> service.capture(organizationId, messageId, 4)));
 		assertThatIllegalStateException()
-			.isThrownBy(() -> inTransaction(() -> service.release(organizationId, 1, 4, null)));
+			.isThrownBy(() -> inTransaction(() -> service.release(organizationId, messageId, 4, null)));
 		assertBalance(7, 3);
 	}
 
 	@Test
 	void quotaChangesRollBackWithCallersTransaction() {
 		givenQuota(10);
+		long messageId = createMessage();
 		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-			service.reserve(organizationId, 1, 4, MEMBER_ID);
+			service.reserve(organizationId, messageId, 4, MEMBER_ID);
 			status.setRollbackOnly();
 		});
 		assertBalance(10, 0);
@@ -222,7 +227,7 @@ class QuotaTests {
 		givenQuota(50);
 		List<Callable<Boolean>> tasks = new ArrayList<>();
 		for (int i = 1; i <= 40; i++) {
-			long messageId = i;
+			long messageId = createMessage();
 			tasks.add(() -> tryReserve(messageId, 3));
 		}
 
@@ -237,20 +242,21 @@ class QuotaTests {
 		givenQuota(60);
 		List<Callable<Boolean>> tasks = new ArrayList<>();
 		for (int i = 1; i <= 60; i++) {
-			long messageId = i;
+			int number = i;
+			long messageId = createMessage();
 			long points = i % 5 + 1;
 			tasks.add(() -> {
-				if (messageId % 6 == 0) {
-					service.topUp("mixed-" + messageId, new TopUpRequest(points, null));
+				if (number % 6 == 0) {
+					service.topUp("mixed-" + number, new TopUpRequest(points, null));
 					return true;
 				}
 				if (!tryReserve(messageId, points)) {
 					return false;
 				}
-				if (messageId % 3 == 1) {
+				if (number % 3 == 1) {
 					inTransaction(() -> service.capture(organizationId, messageId, points));
 				}
-				else if (messageId % 3 == 2) {
+				else if (number % 3 == 2) {
 					inTransaction(() -> service.release(organizationId, messageId, points, null));
 				}
 				return true;
@@ -269,15 +275,16 @@ class QuotaTests {
 		insertTopUp(1, "2026-12-01T00:00:00Z");
 		insertTopUp(2, "2026-12-02T00:00:00Z");
 		insertTopUp(3, "2026-12-03T00:00:00Z");
+		long messageId = createMessage();
 		jdbc.update("""
 				INSERT INTO quota_transactions (organization_id, message_id, type, points, created_at)
-				VALUES (?, 99, 'RESERVE', 4, '2026-12-03T00:00:00Z')""", organizationId);
+				VALUES (?, ?, 'RESERVE', 4, '2026-12-03T00:00:00Z')""", organizationId, messageId);
 
 		// 時間相同時以 id 排序
 		mvc.perform(get(TRANSACTIONS))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.items[*].points", contains(4, 3, 2, 1)))
-			.andExpect(jsonPath("$.items[0].messageId").value(99))
+			.andExpect(jsonPath("$.items[0].messageId").value(messageId))
 			.andExpect(jsonPath("$.totalItems").value(4));
 		mvc.perform(get(TRANSACTIONS).param("page", "1").param("size", "3"))
 			.andExpect(jsonPath("$.items[*].points", contains(1)));
@@ -317,6 +324,20 @@ class QuotaTests {
 		return jdbc.queryForObject("INSERT INTO organizations (name) OUTPUT inserted.id VALUES (N'測試企業')", Long.class);
 	}
 
+	/** 明細的外鍵需要訊息存在。next_attempt_at 為 NULL，不會被其他測試領取。 */
+	private long createMessage() {
+		String key = UUID.randomUUID().toString();
+		long templateId = jdbc.queryForObject("""
+				INSERT INTO templates (organization_id, name, content, created_by)
+				OUTPUT inserted.id VALUES (?, ?, N'內容', 7)""", Long.class, organizationId, key);
+		return jdbc.queryForObject("""
+				INSERT INTO messages (organization_id, template_id, phone, content, encoding, segments,
+				                      idempotency_key, request_hash, created_by, created_at)
+				OUTPUT inserted.id
+				VALUES (?, ?, '+886900000000', N'內容', 'UCS2', 1, ?, 'hash', 7, '2026-12-01T00:00:00Z')""",
+				Long.class, organizationId, templateId, key);
+	}
+
 	private void loginAs(long organizationId) {
 		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(MEMBER_ID, organizationId, Role.ADMIN));
 	}
@@ -352,7 +373,7 @@ class QuotaTests {
 	}
 
 	private void assertInsufficient(long points) {
-		assertThat(tryReserve(1, points)).isFalse();
+		assertThat(tryReserve(createMessage(), points)).isFalse();
 	}
 
 	private static <T> List<T> runConcurrently(List<Callable<T>> tasks) throws Exception {
