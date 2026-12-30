@@ -31,6 +31,7 @@ import com.notifyhub.TestDatabaseConfiguration;
 import com.notifyhub.common.CurrentUser;
 import com.notifyhub.common.CurrentUserProvider;
 import com.notifyhub.common.Role;
+import com.notifyhub.message.AttemptFailure;
 import com.notifyhub.message.ClaimedMessage;
 import com.notifyhub.message.MessageClaimService;
 import com.notifyhub.provider.SmsProvider;
@@ -38,8 +39,6 @@ import com.notifyhub.provider.SmsRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -72,6 +71,8 @@ class MessageDispatcherTests {
 	private static final Duration LOCK = Duration.ofMinutes(2);
 
 	private static final int QUOTA = 1000;
+
+	private static final AttemptFailure TIMEOUT = new AttemptFailure(true, "TIMEOUT", null);
 
 	@Autowired
 	private MockMvc mvc;
@@ -132,32 +133,86 @@ class MessageDispatcherTests {
 		assertThat(dispatcher.dispatchDue()).isZero();
 	}
 
-	/** 階段 5 之前，暫時性錯誤也直接失敗。 */
-	@ParameterizedTest
-	@CsvSource({ "0001, INVALID_NUMBER", "0002, TIMEOUT", "0003, PROVIDER_UNAVAILABLE" })
-	void rejectedMessageFailsAndReleasesQuota(String suffix, String errorCode) throws Exception {
-		long id = send("090000" + suffix);
+	@Test
+	void permanentErrorFailsWithoutRetry() throws Exception {
+		long id = send("0900000001");
 		dispatcher.dispatchDue();
 
 		mvc.perform(get(MESSAGES + "/" + id))
 			.andExpect(jsonPath("$.status").value("FAILED"))
 			.andExpect(jsonPath("$.attemptCount").value(1))
-			.andExpect(jsonPath("$.lastErrorCode").value(errorCode))
+			.andExpect(jsonPath("$.lastErrorCode").value("INVALID_NUMBER"))
 			.andExpect(jsonPath("$.completedAt").value("2020-01-01T00:00:00Z"));
+		assertThat(fixture.attempts(id)).containsExactly("1 PERMANENT_ERROR INVALID_NUMBER");
 		assertThat(fixture.ledger(id)).containsExactly("RESERVE", "RELEASE");
 		fixture.assertBalance(organizationId, QUOTA, 0);
 	}
 
 	@Test
-	void unexpectedProviderExceptionFailsMessageWithoutLoggingItsText(CapturedOutput output) throws Exception {
-		long id = send("0900005678");
-		willThrow(new IllegalStateException("failed for +886900005678")).given(provider).send(any());
+	void temporaryErrorIsRetriedUntilAcceptedAndCapturedOnce() throws Exception {
+		long id = send("0900000003");
+		dispatcher.dispatchDue();
+		assertThat(fixture.status(id)).isEqualTo("RETRY_WAIT");
+		assertThat(time(id, "next_attempt_at")).isBetween(NOW.plusSeconds(24), NOW.plusSeconds(36));
+		fixture.assertBalance(organizationId, QUOTA - 1, 1);
+
+		// 還沒到重試時間
+		now.set(NOW.plusSeconds(23));
+		assertThat(dispatcher.dispatchDue()).isZero();
+
+		Instant second = NOW.plusSeconds(36);
+		now.set(second);
+		dispatcher.dispatchDue();
+		assertThat(time(id, "next_attempt_at")).isBetween(second.plusSeconds(96), second.plusSeconds(144));
+		now.set(second.plusSeconds(144));
 		dispatcher.dispatchDue();
 
 		mvc.perform(get(MESSAGES + "/" + id))
-			.andExpect(jsonPath("$.status").value("FAILED"))
-			.andExpect(jsonPath("$.lastErrorCode").value("PROVIDER_UNAVAILABLE"));
+			.andExpect(jsonPath("$.status").value("SENT"))
+			.andExpect(jsonPath("$.attemptCount").value(3))
+			.andExpect(jsonPath("$.lastErrorCode").isEmpty())
+			.andExpect(jsonPath("$.attempts.length()").value(3))
+			.andExpect(jsonPath("$.attempts[0].attemptNo").value(1))
+			.andExpect(jsonPath("$.attempts[0].result").value("RETRYABLE_ERROR"))
+			.andExpect(jsonPath("$.attempts[0].errorCode").value("PROVIDER_UNAVAILABLE"))
+			.andExpect(jsonPath("$.attempts[0].startedAt").value("2020-01-01T00:00:00Z"))
+			.andExpect(jsonPath("$.attempts[0].finishedAt").value("2020-01-01T00:00:00Z"))
+			.andExpect(jsonPath("$.attempts[2].result").value("ACCEPTED"))
+			.andExpect(jsonPath("$.attempts[2].errorCode").isEmpty());
+		assertThat(fixture.ledger(id)).containsExactly("RESERVE", "CAPTURE");
+		fixture.assertBalance(organizationId, QUOTA - 1, 0);
+	}
+
+	@Test
+	void exhaustedMessageIsReleasedAndManualRetryStartsNewRound() throws Exception {
+		long id = send("0900000002");
+		runWholeRound();
+		assertThat(fixture.status(id)).isEqualTo("FAILED");
+		assertThat(fixture.attempts(id)).hasSize(4).allMatch(attempt -> attempt.endsWith("RETRYABLE_ERROR TIMEOUT"));
+		assertThat(fixture.ledger(id)).containsExactly("RESERVE", "RELEASE");
 		fixture.assertBalance(organizationId, QUOTA, 0);
+
+		mvc.perform(post(MESSAGES + "/" + id + "/retry")).andExpect(status().isOk());
+		fixture.assertBalance(organizationId, QUOTA - 1, 1);
+		runWholeRound();
+		assertThat(fixture.status(id)).isEqualTo("FAILED");
+		assertThat(fixture.attempts(id)).hasSize(8).last().isEqualTo("8 RETRYABLE_ERROR TIMEOUT");
+		assertThat(fixture.ledger(id)).containsExactly("RESERVE", "RELEASE", "RESERVE", "RELEASE");
+		fixture.assertBalance(organizationId, QUOTA, 0);
+	}
+
+	@Test
+	void providerExceptionIsRetriedWithoutStoringOrLoggingItsText(CapturedOutput output) throws Exception {
+		long id = send("0900005678");
+		willThrow(new IllegalStateException("failed for +886900005678: 測試內容")).given(provider).send(any());
+		dispatcher.dispatchDue();
+
+		assertThat(fixture.status(id)).isEqualTo("RETRY_WAIT");
+		assertThat(fixture.attempts(id)).containsExactly("1 RETRYABLE_ERROR PROVIDER_UNAVAILABLE");
+		assertThat(jdbc.queryForObject("SELECT error_message FROM message_attempts WHERE message_id = ?", String.class,
+				id))
+			.isEqualTo("Provider threw java.lang.IllegalStateException");
+		fixture.assertBalance(organizationId, QUOTA - 1, 1);
 		assertThat(output).contains("+8869****5678")
 			.doesNotContain("900005678")
 			.doesNotContain("測試內容");
@@ -256,15 +311,17 @@ class MessageDispatcherTests {
 		long id = send("0900005678");
 		ClaimedMessage claim = claims.claimDue(50, LOCK).getFirst();
 		ClaimedMessage stale = new ClaimedMessage(id, organizationId, claim.phone(), claim.content(),
-				claim.segments(), 1, UUID.randomUUID());
+				claim.segments(), 1, 1, false, UUID.randomUUID());
 
 		assertThat(claims.markSent(stale, "mock", "x")).isFalse();
-		assertThat(claims.markFailed(stale, "TIMEOUT")).isFalse();
+		assertThat(claims.markUnsuccessful(stale, TIMEOUT, null)).isFalse();
+		assertThat(claims.markUnsuccessful(stale, TIMEOUT, NOW.plusSeconds(30))).isFalse();
 		assertThat(fixture.status(id)).isEqualTo("PROCESSING");
 		fixture.assertBalance(organizationId, QUOTA - 1, 1);
 
 		assertThat(claims.markSent(claim, "mock", "x")).isTrue();
-		assertThat(claims.markFailed(claim, "TIMEOUT")).isFalse();
+		assertThat(claims.markUnsuccessful(claim, TIMEOUT, null)).isFalse();
+		assertThat(fixture.attempts(id)).containsExactly("1 ACCEPTED null");
 		assertThat(fixture.ledger(id)).containsExactly("RESERVE", "CAPTURE");
 		fixture.assertBalance(organizationId, QUOTA - 1, 0);
 	}
@@ -308,9 +365,7 @@ class MessageDispatcherTests {
 			}
 		}
 		MessagingFixture.runConcurrently(tasks);
-		while (dispatcher.dispatchDue() > 0) {
-			// 送完剩下的訊息
-		}
+		runWholeRound();
 
 		assertThat(jdbc.queryForObject("""
 				SELECT COUNT(*) FROM messages
@@ -321,6 +376,16 @@ class MessageDispatcherTests {
 				SELECT COALESCE(SUM(segments), 0) FROM messages WHERE organization_id = ? AND status = 'SENT'""",
 				Long.class, organizationId))
 			.satisfies(sent -> fixture.assertBalance(organizationId, QUOTA + 40 - sent, 0));
+	}
+
+	/** 送完目前到期的訊息，並推進時間直到本輪的重試全部結束。 */
+	private void runWholeRound() {
+		for (int attempt = 0; attempt < 4; attempt++) {
+			while (dispatcher.dispatchDue() > 0) {
+				// 每次最多領取 50 則
+			}
+			now.updateAndGet(instant -> instant.plusSeconds(720));
+		}
 	}
 
 	private Set<Long> sendMany(int count) throws Exception {

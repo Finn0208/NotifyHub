@@ -33,7 +33,7 @@
 |---|---|---|
 | POST | `/messages` 🔑 | 單筆發送 |
 | GET | `/messages` | 列表，可用 `status`、`phone`、`from`、`to` 篩選，新的在前；`batchId` 於階段 6 加入 |
-| GET | `/messages/{id}` | 詳情，含內容、`attemptCount` 與 `lastErrorCode`；每次嘗試紀錄於階段 5 加入 |
+| GET | `/messages/{id}` | 詳情，含內容、`attemptCount`、`lastErrorCode` 與每次嘗試紀錄 `attempts` |
 | POST | `/messages/{id}/cancel` | 取消未送出的訊息 |
 | POST | `/messages/{id}/retry` | 手動重試 `FAILED` 訊息 |
 | POST | `/batches` 🔑 | 批次發送 |
@@ -45,7 +45,9 @@
 - 模板不是 `ACTIVE` 回 `INVALID_STATE`。沒填 `templateId` 或 `phone` 回 `VALIDATION_FAILED`；號碼格式錯誤或缺少變數回 `INVALID_RECIPIENTS`，`field` 為 `phone` 或 `variables.<名稱>`。
 - `scheduledAt` 於階段 6 開放，在此之前帶了值會回 `VALIDATION_FAILED`。
 - 只有 `PENDING` 與 `RETRY_WAIT` 可以取消，其他狀態回 `INVALID_STATE`。成功回訊息詳情。
-- `lastErrorCode` 是最近一次失敗的原因，沒有失敗過或已送出時為 `null`。
+- 只有 `FAILED` 可以手動重試，其他狀態（包括同時重試時後到的請求）回 `INVALID_STATE`。重試會重新預扣額度，不足時回 `INSUFFICIENT_QUOTA`，訊息維持 `FAILED`。成功回訊息詳情，`status` 為 `PENDING`，並清除上一輪的 `lastErrorCode` 與 `completedAt`。
+- `lastErrorCode` 是最近一次失敗的原因，沒有失敗過、已送出或手動重試後為 `null`。背景程序逾時未回寫而被回收時為 `ABANDONED`。
+- `attempts` 依編號排序，每筆含 `attemptNo`、`result`、`errorCode`、`startedAt`、`finishedAt`；`result` 為 `STARTED`、`ACCEPTED`、`RETRYABLE_ERROR`、`PERMANENT_ERROR` 或 `ABANDONED`。階段 5 之前的嘗試沒有紀錄。
 - 篩選的 `phone` 接受兩種寫法，須為完整號碼；使用 `+` 時要編碼成 `%2B`。
 
 ### 額度

@@ -138,6 +138,10 @@ class Message {
 		return attemptCount - (maxAttempts - ATTEMPTS_PER_ROUND);
 	}
 
+	boolean isLastAttemptInRound() {
+		return attemptCount >= maxAttempts;
+	}
+
 	UUID getClaimToken() {
 		return claimToken;
 	}

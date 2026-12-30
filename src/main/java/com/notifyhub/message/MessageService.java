@@ -30,6 +30,8 @@ class MessageService {
 
 	private final MessageRepository messages;
 
+	private final MessageAttemptRepository attempts;
+
 	private final TemplateService templates;
 
 	private final QuotaService quota;
@@ -40,9 +42,11 @@ class MessageService {
 
 	private final TransactionTemplate transaction;
 
-	MessageService(MessageRepository messages, TemplateService templates, QuotaService quota,
-			CurrentUserProvider currentUserProvider, Clock clock, PlatformTransactionManager transactionManager) {
+	MessageService(MessageRepository messages, MessageAttemptRepository attempts, TemplateService templates,
+			QuotaService quota, CurrentUserProvider currentUserProvider, Clock clock,
+			PlatformTransactionManager transactionManager) {
 		this.messages = messages;
+		this.attempts = attempts;
 		this.templates = templates;
 		this.quota = quota;
 		this.currentUserProvider = currentUserProvider;
@@ -83,7 +87,7 @@ class MessageService {
 
 	@Transactional(readOnly = true)
 	MessageDetailResponse get(long id) {
-		return MessageDetailResponse.from(find(id));
+		return detail(find(id));
 	}
 
 	@Transactional
@@ -96,7 +100,25 @@ class MessageService {
 			throw new ApiException(ErrorCode.INVALID_STATE);
 		}
 		quota.release(user.organizationId(), id, message.getSegments(), user.memberId());
-		return MessageDetailResponse.from(message);
+		return detail(message);
+	}
+
+	/** 額度不足時整個交易復原，訊息維持 FAILED。 */
+	@Transactional
+	MessageDetailResponse retry(long id) {
+		CurrentUser user = currentUserProvider.currentUser();
+		// 與 cancel 相同，先更新再讀取
+		int updated = messages.retry(id, user.organizationId(), Message.ATTEMPTS_PER_ROUND, clock.instant());
+		Message message = find(id);
+		if (updated == 0) {
+			throw new ApiException(ErrorCode.INVALID_STATE);
+		}
+		quota.reserve(user.organizationId(), id, message.getSegments(), user.memberId());
+		return detail(message);
+	}
+
+	private MessageDetailResponse detail(Message message) {
+		return MessageDetailResponse.from(message, attempts.findByMessageIdOrderByAttemptNo(message.getId()));
 	}
 
 	private Optional<MessageResponse> findReplay(CurrentUser user, String idempotencyKey, String hash) {

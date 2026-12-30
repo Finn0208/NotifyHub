@@ -258,6 +258,78 @@ class MessageApiTests {
 	}
 
 	@Test
+	void manualRetryReservesAgainAndClearsPreviousResult() throws Exception {
+		long id = failedMessage();
+		mvc.perform(post(MESSAGES + "/" + id + "/retry"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.status").value("PENDING"))
+			.andExpect(jsonPath("$.attemptCount").value(1))
+			.andExpect(jsonPath("$.lastErrorCode").isEmpty())
+			.andExpect(jsonPath("$.completedAt").isEmpty())
+			.andExpect(jsonPath("$.sentAt").isEmpty())
+			.andExpect(jsonPath("$.attempts.length()").value(1))
+			.andExpect(jsonPath("$.attempts[0].errorCode").value("INVALID_NUMBER"));
+		assertThat(jdbc.queryForMap("""
+				SELECT max_attempts, completed_at, last_error_code, provider, provider_message_id, sent_at,
+				       claim_token, locked_until
+				FROM messages WHERE id = ?""", id)).containsEntry("max_attempts", 5)
+			.satisfies(row -> assertThat(row.entrySet()).filteredOn(entry -> !entry.getKey().equals("max_attempts"))
+				.allMatch(entry -> entry.getValue() == null));
+		assertThat(fixture.ledger(id)).containsExactly("RESERVE", "RELEASE", "RESERVE");
+		fixture.assertBalance(organizationId, 9, 1);
+	}
+
+	@Test
+	void manualRetryWithoutQuotaLeavesMessageFailed() throws Exception {
+		long id = failedMessage();
+		for (int i = 0; i < 10; i++) {
+			send("other" + i, body(PHONE, "小明")).andExpect(status().isAccepted());
+		}
+		Map<String, Object> before = jdbc.queryForMap("SELECT * FROM messages WHERE id = ?", id);
+		expectError(mvc.perform(post(MESSAGES + "/" + id + "/retry")), 422, "INSUFFICIENT_QUOTA");
+
+		assertThat(fixture.status(id)).isEqualTo("FAILED");
+		assertThat(jdbc.queryForMap("SELECT * FROM messages WHERE id = ?", id)).isEqualTo(before);
+		assertThat(fixture.ledger(id)).containsExactly("RESERVE", "RELEASE");
+		fixture.assertBalance(organizationId, 0, 10);
+	}
+
+	@Test
+	void concurrentManualRetriesSucceedOnce() throws Exception {
+		long id = failedMessage();
+		List<Boolean> results = MessagingFixture.runConcurrently(Collections.nCopies(10, () -> {
+			try {
+				service.retry(id);
+				return true;
+			}
+			catch (ApiException ex) {
+				assertThat(ex.code()).isEqualTo(ErrorCode.INVALID_STATE);
+				return false;
+			}
+		}));
+		assertThat(results).filteredOn(Boolean::booleanValue).hasSize(1);
+		assertThat(fixture.ledger(id)).containsExactly("RESERVE", "RELEASE", "RESERVE");
+		fixture.assertBalance(organizationId, 9, 1);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "PENDING", "PROCESSING", "RETRY_WAIT", "SENT", "DELIVERED", "UNDELIVERED", "CANCELLED" })
+	void onlyFailedMessageCanBeRetried(String messageStatus) throws Exception {
+		long id = id(send("k1", body(PHONE, "小明")));
+		jdbc.update("UPDATE messages SET status = ? WHERE id = ?", messageStatus, id);
+		expectError(mvc.perform(post(MESSAGES + "/" + id + "/retry")), 409, "INVALID_STATE");
+		fixture.assertBalance(organizationId, 9, 1);
+	}
+
+	@Test
+	void otherOrganizationsMessageCannotBeRetried() throws Exception {
+		long id = failedMessage();
+		loginAs(fixture.createOrganization(10));
+		expectError(mvc.perform(post(MESSAGES + "/" + id + "/retry")), 404, "NOT_FOUND");
+		assertThat(fixture.status(id)).isEqualTo("FAILED");
+	}
+
+	@Test
 	void messagesAreFilteredSortedAndPaged() throws Exception {
 		int first = (int) id(send("k1", body(PHONE, "小明")));
 		int second = (int) id(send("k2", body("0900005679", "小明")));
@@ -289,6 +361,26 @@ class MessageApiTests {
 
 	private void loginAs(long organizationId) {
 		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7, organizationId, Role.ADMIN));
+	}
+
+	/** 已失敗一次並退還額度的訊息；結果欄位刻意全部填值，用來確認重試時會清除。 */
+	private long failedMessage() throws Exception {
+		long id = id(send("failed", body(PHONE, "小明")));
+		jdbc.update("""
+				UPDATE messages
+				SET status = 'FAILED', attempt_count = 1, next_attempt_at = NULL, last_error_code = 'INVALID_NUMBER',
+				    completed_at = created_at, provider = 'mock', provider_message_id = 'old', sent_at = created_at
+				WHERE id = ?""", id);
+		jdbc.update("""
+				INSERT INTO message_attempts (message_id, attempt_no, result, error_code, started_at, finished_at)
+				SELECT id, 1, 'PERMANENT_ERROR', 'INVALID_NUMBER', created_at, created_at FROM messages WHERE id = ?""",
+				id);
+		jdbc.update("""
+				INSERT INTO quota_transactions (organization_id, message_id, type, points)
+				VALUES (?, ?, 'RELEASE', 1)""", organizationId, id);
+		jdbc.update("UPDATE quota_accounts SET available = available + 1, reserved = reserved - 1 WHERE organization_id = ?",
+				organizationId);
+		return id;
 	}
 
 	private Map<String, Object> body(String phone, String name) {
