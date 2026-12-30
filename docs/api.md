@@ -52,6 +52,7 @@
 - 只有 `PENDING` 與 `RETRY_WAIT` 可以取消，其他狀態回 `INVALID_STATE`。成功回訊息詳情。
 - 只有 `FAILED` 可以手動重試，其他狀態（包括同時重試時後到的請求）回 `INVALID_STATE`。重試會重新預扣額度，不足時回 `INSUFFICIENT_QUOTA`，訊息維持 `FAILED`。成功回訊息詳情，`status` 為 `PENDING`，並清除上一輪的 `lastErrorCode` 與 `completedAt`。
 - `lastErrorCode` 是最近一次失敗的原因，沒有失敗過、已送出或手動重試後為 `null`。背景程序逾時未回寫而被回收時為 `ABANDONED`。
+- `completedAt` 是送達、未送達、失敗或取消的時間；`SENT` 時為 `null`，包含超過 24 小時仍無送達結果而停止查詢的訊息。
 - `attempts` 依編號排序，每筆含 `attemptNo`、`result`、`errorCode`、`startedAt`、`finishedAt`；`result` 為 `STARTED`、`ACCEPTED`、`RETRYABLE_ERROR`、`PERMANENT_ERROR` 或 `ABANDONED`。階段 5 之前的嘗試沒有紀錄。
 - 篩選的 `phone` 接受兩種寫法，須為完整號碼；使用 `+` 時要編碼成 `%2B`。
 

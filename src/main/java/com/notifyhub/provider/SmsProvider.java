@@ -11,7 +11,9 @@ public interface SmsProvider {
 	 */
 	SendResult send(SmsRequest request);
 
-	/** 查詢已接受簡訊的送達結果。 */
+	/**
+	 * 查詢已接受簡訊的送達結果，呼叫端不可持有資料庫交易。實作須在 5 秒內回傳或拋出例外，否則整批可能超過領取的期限。
+	 */
 	DeliveryStatus queryStatus(String providerMessageId);
 
 }

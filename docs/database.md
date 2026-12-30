@@ -78,9 +78,9 @@ CREATE TABLE messages (
     provider               nvarchar(30),
     provider_message_id    nvarchar(100),
     last_error_code        nvarchar(50),
-    next_receipt_check_at  datetimeoffset(6),
+    next_receipt_check_at  datetimeoffset(6),               -- 下次查詢送達結果的時間；SENT 時為 NULL 代表已停止
     sent_at                datetimeoffset(6),
-    completed_at           datetimeoffset(6),
+    completed_at           datetimeoffset(6),               -- 送達、未送達、失敗或取消的時間
     idempotency_key        nvarchar(100) COLLATE Latin1_General_100_BIN2,  -- 批次中的訊息為 NULL
     request_hash           nvarchar(64),
     created_by             bigint            NOT NULL,
@@ -188,6 +188,20 @@ CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
 `message_attempts` 以 `(message_id, attempt_no)` 為叢集索引，回寫時直接定位單一資料列，不會因資料表很小而改用掃描，去等待其他訊息的鎖。`error_message` 只存固定說明或例外類別，不存供應商例外的原始訊息，因為其中可能有號碼或內容。
 
 手動重試時設 `max_attempts = attempt_count + 4`、`next_attempt_at` 為目前時間，嘗試編號持續遞增，並清除 `completed_at`、`last_error_code` 等上一輪的結果欄位，舊的失敗原因只保留在嘗試紀錄。以 `status = 'FAILED'` 為條件更新後才預扣額度，額度不足就整個復原。退避間隔依「本輪第幾次」計算：`attempt_count - (max_attempts - 4)`。
+
+### 送達查詢
+
+同樣分三步，呼叫 `queryStatus` 時不持有交易：
+
+1. 短交易：領取 `status = 'SENT'` 且 `next_receipt_check_at <= :now` 的訊息，每批最多 50 則，把 `next_receipt_check_at` 改為 2 分鐘後作為領取期限。鎖定提示與發送佇列相同，索引改為 `idx_messages_receipt`。這裡分成「選出並鎖定」與「依主鍵更新」兩句，不可合併成單一 `UPDATE`：它會修改正在掃描的索引鍵，使 SQL Server 先鎖住所有到期的訊息，其他程序就領不到。程式當機時，期限一到就能再次領取，不需另外回收。
+2. 交易外：呼叫供應商，單次逾時 5 秒。
+3. 短交易：
+   - 有結果：以 `id` 和 `status = 'SENT'` 為條件改為 `DELIVERED` 或 `UNDELIVERED`，寫入 `completed_at` 並清除 `next_receipt_check_at`。更新 0 筆代表已有最終結果，放棄這次的結果。不動額度。
+   - 沒有結果或出錯：維持 `SENT`，排定下次查詢時間，滿 24 小時則設為 `NULL`。條件再加上 `next_receipt_check_at` 仍等於領取期限，避免過期的程序覆蓋新的排程。
+
+比對領取期限時必須使用 `OUTPUT` 回傳的值：`Instant` 可到奈秒，存入 `datetimeoffset(6)` 會四捨五入到微秒，直接用 `Clock` 算出的值會比對不到。
+
+查詢間隔見 [requirements.md](requirements.md#33-發送狀態與失敗重試)，由 `sent_at` 推算，不記錄次數。階段 7 之前送出的訊息沒有 `next_receipt_check_at`，由 `V7` 設為 `sent_at`，使其立即到期。部署時須先停止舊版程式，否則它在 `V7` 之後送出的訊息不會被查詢。
 
 ### 批次
 
