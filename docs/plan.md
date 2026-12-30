@@ -43,7 +43,8 @@
 ## 階段 4：單筆發送與 mock 供應商
 
 - `SmsProvider` 介面與 `MockSmsProvider`
-- 單筆發送、冪等、查詢、取消
+- 單筆發送、冪等、查詢、取消；帶 `scheduledAt` 先回 400，階段 6 才開放
+- 訊息詳情回傳 `attemptCount` 與 `lastErrorCode`，在階段 5 之前也看得到失敗原因
 - 用新的 migration 為 `quota_transactions.message_id` 加上外鍵（階段 3 時還沒有 `messages` 表）
 - 額度測試改為先建立訊息，以符合新的外鍵
 - 背景領取與發送；此階段任何錯誤都直接 `FAILED` 並退還額度
@@ -64,7 +65,8 @@ mock 的 `provider_message_id` 由訊息 ID 與預定結果組成，例如 `mock
 
 ## 階段 5：失敗重試與當機復原
 
-- 錯誤分類、指數退避與隨機值、嘗試紀錄
+- 建立 `message_attempts`，並在訊息詳情加入嘗試紀錄
+- 錯誤分類、指數退避與隨機值
 - 逾時領取的回收、手動重試
 
 **完成條件**：以可控制的 `Clock` 測試，不用 `sleep`；末四碼 `0003` 最終成功且只扣一次；`0002` 用完次數後退還額度；過期的 worker 回寫時不影響狀態與額度。
@@ -72,7 +74,8 @@ mock 的 `provider_message_id` 由訊息 ID 與預定結果組成，例如 `mock
 ## 階段 6：批次與預約發送
 
 - 批次建立、全有或全無驗證、統計、取消
-- 單筆與批次的 `scheduledAt`
+- 單筆與批次的 `scheduledAt`，並將它納入單筆的 `request_hash`
+- 用新的 migration 為 `messages.batch_id` 加上外鍵（階段 4 時還沒有 `message_batches` 表），並開放訊息列表的 `batchId` 篩選
 
 **完成條件**：1,000 筆可建立並全部處理完成；有一筆錯誤時不留下任何資料；預約時間未到不會發送。
 

@@ -32,14 +32,21 @@
 | 方法 | 路徑 | 說明 |
 |---|---|---|
 | POST | `/messages` 🔑 | 單筆發送 |
-| GET | `/messages` | 列表，可用 `status`、`batchId`、`phone`、`from`、`to` 篩選 |
-| GET | `/messages/{id}` | 詳情，含每次嘗試紀錄 |
+| GET | `/messages` | 列表，可用 `status`、`phone`、`from`、`to` 篩選，新的在前；`batchId` 於階段 6 加入 |
+| GET | `/messages/{id}` | 詳情，含內容、`attemptCount` 與 `lastErrorCode`；每次嘗試紀錄於階段 5 加入 |
 | POST | `/messages/{id}/cancel` | 取消未送出的訊息 |
 | POST | `/messages/{id}/retry` | 手動重試 `FAILED` 訊息 |
 | POST | `/batches` 🔑 | 批次發送 |
 | GET | `/batches` | 批次列表 |
 | GET | `/batches/{id}` | 詳情與各狀態數量 |
 | POST | `/batches/{id}/cancel` | 取消批次中未送出的訊息 |
+
+- 單筆發送的 `Idempotency-Key` 最多 100 字。重送相同內容回原訊息（同樣是 202，`status` 為目前狀態），內容不同回 `IDEMPOTENCY_CONFLICT`；同一號碼的兩種寫法視為相同內容。
+- 模板不是 `ACTIVE` 回 `INVALID_STATE`。沒填 `templateId` 或 `phone` 回 `VALIDATION_FAILED`；號碼格式錯誤或缺少變數回 `INVALID_RECIPIENTS`，`field` 為 `phone` 或 `variables.<名稱>`。
+- `scheduledAt` 於階段 6 開放，在此之前帶了值會回 `VALIDATION_FAILED`。
+- 只有 `PENDING` 與 `RETRY_WAIT` 可以取消，其他狀態回 `INVALID_STATE`。成功回訊息詳情。
+- `lastErrorCode` 是最近一次失敗的原因，沒有失敗過或已送出時為 `null`。
+- 篩選的 `phone` 接受兩種寫法，須為完整號碼；使用 `+` 時要編碼成 `%2B`。
 
 ### 額度
 

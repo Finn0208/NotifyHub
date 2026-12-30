@@ -1,6 +1,6 @@
 package com.notifyhub.template;
 
-enum SmsEncoding {
+public enum SmsEncoding {
 
 	GSM7(160, 153), UCS2(70, 67);
 

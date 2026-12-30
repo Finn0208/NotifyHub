@@ -3,16 +3,15 @@ package com.notifyhub.quota;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
 import com.notifyhub.common.ApiException;
-import com.notifyhub.common.ApiFieldError;
 import com.notifyhub.common.CurrentUser;
 import com.notifyhub.common.CurrentUserProvider;
 import com.notifyhub.common.ErrorCode;
 import com.notifyhub.common.PageResponse;
+import com.notifyhub.common.TimeRange;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -26,11 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class QuotaService {
-
-	// 未指定區間時的範圍，也避免查詢值超出 datetimeoffset 的上限
-	private static final Instant MIN_TIME = Instant.EPOCH;
-
-	private static final Instant MAX_TIME = Instant.parse("9999-01-01T00:00:00Z");
 
 	private final QuotaAccountRepository accounts;
 
@@ -101,15 +95,12 @@ public class QuotaService {
 	@Transactional(readOnly = true)
 	PageResponse<QuotaTransactionResponse> transactions(QuotaTransactionType type, Instant from, Instant to, int page,
 			int size) {
-		if (from != null && to != null && from.isAfter(to)) {
-			throw new ApiException(ErrorCode.VALIDATION_FAILED, List.of(new ApiFieldError("from", "不可晚於 to")));
-		}
+		TimeRange range = TimeRange.of(from, to);
 		Set<QuotaTransactionType> types = type == null ? EnumSet.allOf(QuotaTransactionType.class) : EnumSet.of(type);
 		Sort newestFirst = Sort.by(Sort.Direction.DESC, "createdAt", "id");
 		return PageResponse.of(
 				transactions.search(currentUserProvider.currentUser().organizationId(), types,
-						from == null ? MIN_TIME : clamp(from), to == null ? MAX_TIME : clamp(to),
-						PageRequest.of(page, size, newestFirst)),
+						range.from(), range.to(), PageRequest.of(page, size, newestFirst)),
 				QuotaTransactionResponse::from);
 	}
 
@@ -137,13 +128,6 @@ public class QuotaService {
 		if (updated == 0) {
 			throw new IllegalStateException("Reserved quota is insufficient for message " + messageId);
 		}
-	}
-
-	private static Instant clamp(Instant time) {
-		if (time.isBefore(MIN_TIME)) {
-			return MIN_TIME;
-		}
-		return time.isAfter(MAX_TIME) ? MAX_TIME : time;
 	}
 
 }

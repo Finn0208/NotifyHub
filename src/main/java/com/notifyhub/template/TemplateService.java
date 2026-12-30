@@ -3,6 +3,7 @@ package com.notifyhub.template;
 import java.time.Clock;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.notifyhub.common.ApiException;
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class TemplateService {
+public class TemplateService {
 
 	private final TemplateRepository templates;
 
@@ -82,20 +83,39 @@ class TemplateService {
 
 	@Transactional(readOnly = true)
 	PreviewResponse preview(long id, PreviewRequest request) {
-		TemplateContent content = new TemplateContent(find(id).getContent());
-		List<ApiFieldError> errors = content.missingVariables(request.variables())
+		RenderedContent rendered = render(find(id), request.variables(), ErrorCode.VALIDATION_FAILED);
+		return new PreviewResponse(rendered.content(), rendered.encoding(), rendered.length(), rendered.segments());
+	}
+
+	/**
+	 * 供發送使用，模板須屬於目前企業且為 ACTIVE。
+	 * @throws ApiException 模板不存在、狀態不符、缺少變數（{@link ErrorCode#INVALID_RECIPIENTS}）或內容過長
+	 */
+	@Transactional(readOnly = true)
+	public RenderedContent renderActive(long id, Map<String, String> variables) {
+		Template template = find(id);
+		if (template.getStatus() != TemplateStatus.ACTIVE) {
+			throw new ApiException(ErrorCode.INVALID_STATE);
+		}
+		return render(template, variables, ErrorCode.INVALID_RECIPIENTS);
+	}
+
+	private static RenderedContent render(Template template, Map<String, String> variables,
+			ErrorCode missingVariableCode) {
+		TemplateContent content = new TemplateContent(template.getContent());
+		List<ApiFieldError> errors = content.missingVariables(variables)
 			.stream()
 			.map(name -> new ApiFieldError("variables." + name, "缺少變數或值為空白"))
 			.toList();
 		if (!errors.isEmpty()) {
-			throw new ApiException(ErrorCode.VALIDATION_FAILED, errors);
+			throw new ApiException(missingVariableCode, errors);
 		}
-		String rendered = content.render(request.variables());
+		String rendered = content.render(variables);
 		SmsSize size = SmsSize.of(rendered);
 		if (size.segments() > SmsSize.MAX_SEGMENTS) {
 			throw new ApiException(ErrorCode.MESSAGE_TOO_LONG);
 		}
-		return new PreviewResponse(rendered, size.encoding(), size.length(), size.segments());
+		return new RenderedContent(rendered, size.encoding(), size.length(), size.segments());
 	}
 
 	private Template find(long id) {
