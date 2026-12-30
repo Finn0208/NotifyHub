@@ -49,6 +49,11 @@
 | POST | `/quota/top-ups` 🔑 | 加值（ADMIN） |
 | GET | `/quota/transactions` | 異動明細，可用 `type`、`from`、`to` 篩選 |
 
+- 尚未加值過的企業，`available` 與 `reserved` 都是 0。
+- 加值的 `points` 為 1 至 1,000,000，`note` 選填、最多 200 字；`Idempotency-Key` 最多 100 字。成功回 201 與該筆明細。
+- 重送相同 key 時，`points` 與 `note` 都相同就回原明細（同樣是 201），不同則回 `IDEMPOTENCY_CONFLICT`。
+- 明細新的在前；`from` 晚於 `to` 時回 `VALIDATION_FAILED`。
+
 ### 報表
 
 | 方法 | 路徑 | 說明 |

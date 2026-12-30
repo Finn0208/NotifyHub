@@ -201,6 +201,10 @@ WHERE organization_id = :orgId AND available >= :n;
 
 更新 0 筆即為額度不足。批次只更新帳戶一次，再為每則訊息各寫一筆明細。
 
+帳戶在第一次加值時建立。加值會先鎖定帳戶（`UPDLOCK, HOLDLOCK`）再檢查 `idempotency_key`，因此同一企業的加值依序執行，同時重送也只入帳一次。
+
+`quota_transactions` 在階段 3 建立，當時還沒有 `messages`，所以 `message_id` 的外鍵由階段 4 的 migration 補上。
+
 恆等式（可作為測試）：
 
 - `available = ΣTOP_UP − ΣRESERVE + ΣRELEASE`

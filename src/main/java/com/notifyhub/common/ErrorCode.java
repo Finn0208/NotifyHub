@@ -12,6 +12,8 @@ public enum ErrorCode {
 	INVALID_STATE(HttpStatus.CONFLICT, "目前狀態不允許此操作"),
 	VERSION_CONFLICT(HttpStatus.CONFLICT, "資料已被他人修改"),
 	DUPLICATE_NAME(HttpStatus.CONFLICT, "名稱重複"),
+	IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "相同的 Idempotency-Key 已用於不同內容"),
+	INSUFFICIENT_QUOTA(HttpStatus.UNPROCESSABLE_CONTENT, "額度不足"),
 	MESSAGE_TOO_LONG(HttpStatus.UNPROCESSABLE_CONTENT, "簡訊內容過長"),
 	INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "系統發生錯誤");
 
