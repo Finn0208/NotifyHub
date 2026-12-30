@@ -44,6 +44,8 @@
 
 - `SmsProvider` 介面與 `MockSmsProvider`
 - 單筆發送、冪等、查詢、取消
+- 用新的 migration 為 `quota_transactions.message_id` 加上外鍵（階段 3 時還沒有 `messages` 表）
+- 額度測試改為先建立訊息，以符合新的外鍵
 - 背景領取與發送；此階段任何錯誤都直接 `FAILED` 並退還額度
 
 `SmsProvider` 有兩個方法：`send` 與 `queryStatus`。mock 依號碼末四碼決定結果，方便展示與測試：
