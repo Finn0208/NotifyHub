@@ -77,6 +77,13 @@
 | GET | `/reports/daily.csv?from=&to=` | 每日統計 CSV |
 | GET | `/reports/templates?from=&to=` | 各模板統計 |
 
+- `from`、`to` 必填，含兩端最多 92 天，年份為 1970 至 9998。缺少、格式錯誤、`from` 晚於 `to` 或超過 92 天都回 `VALIDATION_FAILED`。
+- JSON 回傳 `from`、`to` 與 `items`。每筆都有 `created`、`accepted`、`delivered`、`undelivered`、`failed`、`cancelled`、`deliveryRate`、`points`，定義見 [requirements.md](requirements.md#35-報表)。
+- `deliveryRate` 為 0 至 1 的小數，例如 `0.9524`；沒有已接受的訊息時為 `null`。
+- 每日統計另有 `date`，由舊到新，沒有訊息的日期補 0。
+- 模板統計另有 `templateId` 與 `templateName`（目前的名稱），只列出區間內有訊息的模板，包含已封存的；`created` 多的在前，相同時依 `templateId`。
+- CSV 的日期與數值和每日統計相同，以附件下載，`deliveryRate` 為 `null` 時留空。錯誤仍回 Problem Details。
+
 報表的 `from`、`to` 是台北時區的日期（`2026-12-01`），兩端都包含。其他列表的 `from`、`to` 是含時區的時間，包含 `from`、不包含 `to`。
 
 ## 範例

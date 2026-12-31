@@ -52,7 +52,7 @@ provider/   SmsProvider 與 mock
 report/     報表
 ```
 
-每個功能內分為 `Controller` → `Service` → `Repository`。Controller 只處理 HTTP，不回傳 Entity；跨功能只呼叫對方的 Service。
+每個功能內分為 `Controller` → `Service` → `Repository`。Controller 只處理 HTTP，不回傳 Entity；跨功能只呼叫對方的 Service。唯一例外是 `report/`：它的查詢可以直接讀取其他功能的資料表，但不可寫入。
 
 ## 必守規則
 

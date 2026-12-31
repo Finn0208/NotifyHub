@@ -240,4 +240,7 @@ WHERE organization_id = :orgId AND available >= :n;
 ## 其他決定
 
 - **批次狀態不存欄位**，由訊息狀態統計得出，避免大量訊息同時更新同一列。
-- **報表直接查 `messages`**，變慢後再考慮每日彙總表。
+- **報表直接查 `messages`**，並 JOIN `templates` 取得名稱，變慢後再考慮每日彙總表。這是「跨功能只呼叫 Service」的唯一例外，只限 `report` 套件的查詢，不可寫入其他功能的資料表。
+  - 由資料庫 `GROUP BY` 彙總，日期為 `CAST(SWITCHOFFSET(created_at, '+08:00') AS date)`。篩選則用換算成 UTC 的半開區間直接比較 `created_at`，才能使用 `idx_messages_org_created`。
+  - `segments` 是 `int`，加總前先轉成 `bigint`；數量用 `COUNT_BIG`。
+  - JOIN `templates` 時也要比對 `organization_id`。
