@@ -12,6 +12,7 @@ public enum ErrorCode {
 	INVALID_STATE(HttpStatus.CONFLICT, "目前狀態不允許此操作"),
 	VERSION_CONFLICT(HttpStatus.CONFLICT, "資料已被他人修改"),
 	DUPLICATE_NAME(HttpStatus.CONFLICT, "名稱重複"),
+	DUPLICATE_EMAIL(HttpStatus.CONFLICT, "email 已被使用"),
 	IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "相同的 Idempotency-Key 已用於不同內容"),
 	INSUFFICIENT_QUOTA(HttpStatus.UNPROCESSABLE_CONTENT, "額度不足"),
 	INVALID_RECIPIENTS(HttpStatus.UNPROCESSABLE_CONTENT, "收件人資料有誤"),
