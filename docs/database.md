@@ -38,6 +38,8 @@ CREATE TABLE members (                                      -- 階段 9
     status           nvarchar(20)      NOT NULL DEFAULT 'ACTIVE'
                      CHECK (status IN ('ACTIVE', 'DISABLED')),
     token_version    int               NOT NULL DEFAULT 0,  -- 加 1 會使先前的 token 全部失效
+    failed_login_count  int            NOT NULL DEFAULT 0,  -- 連續密碼錯誤的次數
+    locked_until     datetimeoffset(6),                     -- 在此之前不可登入
     created_at       datetimeoffset(6) NOT NULL,            -- 由應用程式的 Clock 寫入，刻意不設預設值
     updated_at       datetimeoffset(6) NOT NULL,
     CONSTRAINT uq_members_email UNIQUE (email)
@@ -263,6 +265,17 @@ WHERE organization_id = :orgId AND available >= :n;
 - 密碼雜湊很慢，要在開啟交易之前計算，避免占用資料庫連線。
 - 註冊在同一個交易內依序寫入 `organizations` 與 `members`。同時以相同 email 註冊時，由 `uq_members_email` 擋下後到的請求並轉成 `DUPLICATE_EMAIL`，不留下沒有會員的企業。
 - `token_version` 以 `token_version = token_version + 1` 更新，不可先讀再寫。
+- 登入失敗以單一條件式更新累計次數，不可先讀再寫，否則同時嘗試多個密碼時會少算。鎖定期滿後從 1 重新計算；更新 0 筆代表已鎖定：
+
+   ```sql
+   UPDATE members
+   SET failed_login_count = CASE WHEN locked_until IS NULL THEN failed_login_count + 1 ELSE 1 END,
+       locked_until = CASE WHEN locked_until IS NULL AND failed_login_count + 1 >= 5
+                           THEN :lockUntil END
+   WHERE id = :id AND (locked_until IS NULL OR locked_until <= :now);
+   ```
+
+- 密碼正確時，以 `status = 'ACTIVE'`、`token_version` 等於先前讀到的值、且不在鎖定期間為條件，把次數歸零並清除 `locked_until`。更新 0 筆就視為登入失敗，不簽發 token。
 - 修改會員的交易只更新 `members`，不可同時更新訊息或額度：寫入訊息與明細時會檢查 `created_by` 外鍵，可能等待被鎖定的會員，混在同一個交易就可能死結。
 
 `ADMIN` 修改、停用、啟用會員或重設密碼時，要防止兩位 `ADMIN` 同時停用或降級對方，使企業沒有 `ADMIN`：

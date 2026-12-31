@@ -27,7 +27,7 @@
 - 註冊帶 `organizationName`、`email`、`name`、`password`；建立會員帶 `email`、`name`、`role`、`password`。成功都回 201 與會員資料，不含 token。
 - 企業名稱與姓名必填、最多 100 字；email 最多 254 字。格式或密碼長度不符回 `VALIDATION_FAILED`，email 已被使用回 `DUPLICATE_EMAIL`。
 - 會員資料含 `id`、`email`、`name`、`role`、`status`、`createdAt`；`/me` 另含 `organizationName`。
-- 登入失敗一律回 `INVALID_CREDENTIALS`，不區分原因。
+- 登入失敗一律回 `INVALID_CREDENTIALS`，不區分原因，包括連續 5 次密碼錯誤而鎖定 15 分鐘的期間。
 - `PUT /me/password` 帶 `currentPassword` 與 `newPassword`，目前密碼錯誤回 `VALIDATION_FAILED`，`field` 為 `currentPassword`。`PUT /members/{id}/password` 帶 `newPassword`。兩者成功都回 204，該會員先前的 token 全部失效。
 - 停用自己、修改自己的角色，或以 `/members/{id}/password` 重設自己的密碼，回 `INVALID_STATE`。停用已停用、或啟用已啟用的會員也回 `INVALID_STATE`。
 - 其他企業的會員回 `NOT_FOUND`。
@@ -180,7 +180,7 @@
 |---|---|---|
 | 400 | `VALIDATION_FAILED` | 欄位格式錯誤、缺少 `Idempotency-Key` |
 | 401 | `UNAUTHENTICATED` | 未登入，或 token 無效、過期、已失效 |
-| 401 | `INVALID_CREDENTIALS` | 登入的 email 或密碼錯誤，或會員已停用 |
+| 401 | `INVALID_CREDENTIALS` | 登入的 email 或密碼錯誤、鎖定中，或會員已停用 |
 | 403 | `FORBIDDEN` | 角色權限不足 |
 | 404 | `NOT_FOUND` | 不存在，或屬於其他企業 |
 | 409 | `INVALID_STATE` | 目前狀態不允許此操作 |

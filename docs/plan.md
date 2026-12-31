@@ -100,8 +100,11 @@ mock 的 `provider_message_id` 由訊息 ID 與預定結果組成，例如 `mock
 
 建議依以下順序實作，每一步測試通過就 commit：
 
+移植時一律改用注入的 `Clock` 與 `Instant`，並以條件式更新取代先讀再寫。
+
 1. **資料表與帳號**：`members`、註冊、密碼雜湊。
 2. **登入與 JWT**：
+   - 登入失敗次數與暫時鎖定，見 [database.md](database.md#會員)。
    - 使用 `spring-boot-starter-security-oauth2-resource-server`，以 `NimbusJwtEncoder`、`NimbusJwtDecoder` 簽發與驗證（HS256），不自行解析 JWT。移植的程式碼若使用其他 JWT 套件，改用這組。
    - 金鑰由環境變數 `NOTIFYHUB_JWT_SECRET` 提供，為 Base64 編碼、解碼後至少 32 bytes。在 `application.properties` 寫成 `notifyhub.jwt.secret=${NOTIFYHUB_JWT_SECRET:}`，才能同時讀到 `.env`；`.env.example` 只放空值與產生方式。測試執行時隨機產生。
    - 簽發時間與有效期限檢查都使用注入的 `Clock`（`JwtTimestampValidator#setClock`）。預設允許 60 秒時鐘誤差。
@@ -139,5 +142,6 @@ mock 的 `provider_message_id` 由訊息 ID 與預定結果組成，例如 `mock
 - 跨企業存取回 404。
 - 過期、簽章錯誤、會員已停用、修改密碼前簽發的 token 都回 401；降級後的下一個請求就套用新角色。
 - 兩位 `ADMIN` 同時停用對方，只有一方成功。同時以相同 email 註冊，只建立一個企業。
+- 同時送出 5 次錯誤密碼後帳號被鎖定，此時正確密碼也無法登入；15 分鐘後可以登入。以可控制的 `Clock` 測試，不用 `sleep`。
 - JWT 金鑰只來自環境變數，缺少或過短時無法啟動。沒有 `dev` profile 也能啟動，且任何 profile 都沒有假使用者。
 - 日誌測試確認沒有密碼、token 與 email。
