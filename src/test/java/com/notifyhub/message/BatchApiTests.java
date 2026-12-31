@@ -381,7 +381,8 @@ class BatchApiTests {
 	}
 
 	private void loginAs(long organizationId) {
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser())
+			.willReturn(new CurrentUser(fixture.memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	private Map<String, Object> body(List<Map<String, Object>> recipients) {

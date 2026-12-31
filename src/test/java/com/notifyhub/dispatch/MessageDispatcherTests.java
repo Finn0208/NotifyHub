@@ -115,7 +115,8 @@ class MessageDispatcherTests {
 		fixture.excludeExistingMessagesFromDispatch();
 		organizationId = fixture.createOrganization(QUOTA);
 		templateId = fixture.createTemplate(organizationId, "測試內容", "ACTIVE");
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser())
+			.willReturn(new CurrentUser(fixture.memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	@Test

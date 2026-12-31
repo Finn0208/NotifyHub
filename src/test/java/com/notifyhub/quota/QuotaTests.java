@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import com.notifyhub.MessagingFixture;
 import com.notifyhub.TestDatabaseConfiguration;
 import com.notifyhub.common.ApiException;
 import com.notifyhub.common.CurrentUser;
@@ -61,8 +62,6 @@ class QuotaTests {
 
 	private static final String TRANSACTIONS = QUOTA + "/transactions";
 
-	private static final long MEMBER_ID = 7;
-
 	@Autowired
 	private MockMvc mvc;
 
@@ -80,9 +79,12 @@ class QuotaTests {
 
 	private long organizationId;
 
+	private long memberId;
+
 	@BeforeEach
 	void useNewOrganization() {
 		organizationId = createOrganization();
+		memberId = new MessagingFixture(jdbc).memberId(organizationId);
 		loginAs(organizationId);
 	}
 
@@ -106,7 +108,7 @@ class QuotaTests {
 		mvc.perform(get(QUOTA)).andExpect(jsonPath("$.available").value(150));
 		assertThat(jdbc.queryForList("SELECT DISTINCT created_by FROM quota_transactions WHERE organization_id = ?",
 				Long.class, organizationId))
-			.containsExactly(MEMBER_ID);
+			.containsExactly(memberId);
 		assertBalance(150, 0);
 	}
 
@@ -170,9 +172,9 @@ class QuotaTests {
 		givenQuota(10);
 		long first = createMessage();
 		long second = createMessage();
-		inTransaction(() -> service.reserve(organizationId, first, 4, MEMBER_ID));
+		inTransaction(() -> service.reserve(organizationId, first, 4, memberId));
 		assertBalance(6, 4);
-		inTransaction(() -> service.reserve(organizationId, second, 6, MEMBER_ID));
+		inTransaction(() -> service.reserve(organizationId, second, 6, memberId));
 		assertBalance(0, 10);
 		inTransaction(() -> service.capture(organizationId, first, 4));
 		assertBalance(0, 6);
@@ -192,7 +194,7 @@ class QuotaTests {
 	void cannotCaptureOrReleaseMoreThanReserved() {
 		givenQuota(10);
 		long messageId = createMessage();
-		inTransaction(() -> service.reserve(organizationId, messageId, 3, MEMBER_ID));
+		inTransaction(() -> service.reserve(organizationId, messageId, 3, memberId));
 		assertThatIllegalStateException()
 			.isThrownBy(() -> inTransaction(() -> service.capture(organizationId, messageId, 4)));
 		assertThatIllegalStateException()
@@ -205,7 +207,7 @@ class QuotaTests {
 		givenQuota(10);
 		long messageId = createMessage();
 		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-			service.reserve(organizationId, messageId, 4, MEMBER_ID);
+			service.reserve(organizationId, messageId, 4, memberId);
 			status.setRollbackOnly();
 		});
 		assertBalance(10, 0);
@@ -216,7 +218,7 @@ class QuotaTests {
 	void quotaChangesRequireCallersTransaction() {
 		givenQuota(10);
 		assertThatExceptionOfType(IllegalTransactionStateException.class)
-			.isThrownBy(() -> service.reserve(organizationId, 1, 1, MEMBER_ID));
+			.isThrownBy(() -> service.reserve(organizationId, 1, 1, memberId));
 		assertThatExceptionOfType(IllegalTransactionStateException.class)
 			.isThrownBy(() -> service.capture(organizationId, 1, 1));
 		assertThatExceptionOfType(IllegalTransactionStateException.class)
@@ -323,7 +325,9 @@ class QuotaTests {
 	}
 
 	private long createOrganization() {
-		return jdbc.queryForObject("INSERT INTO organizations (name) OUTPUT inserted.id VALUES (N'測試企業')", Long.class);
+		long id = jdbc.queryForObject("INSERT INTO organizations (name) OUTPUT inserted.id VALUES (N'測試企業')", Long.class);
+		new MessagingFixture(jdbc).createMember(id);
+		return id;
 	}
 
 	/** 明細的外鍵需要訊息存在。next_attempt_at 為 NULL，不會被其他測試領取。 */
@@ -331,17 +335,18 @@ class QuotaTests {
 		String key = UUID.randomUUID().toString();
 		long templateId = jdbc.queryForObject("""
 				INSERT INTO templates (organization_id, name, content, created_by)
-				OUTPUT inserted.id VALUES (?, ?, N'內容', 7)""", Long.class, organizationId, key);
+				OUTPUT inserted.id VALUES (?, ?, N'內容', ?)""", Long.class, organizationId, key, memberId);
 		return jdbc.queryForObject("""
 				INSERT INTO messages (organization_id, template_id, phone, content, encoding, segments,
 				                      idempotency_key, request_hash, created_by, created_at)
 				OUTPUT inserted.id
-				VALUES (?, ?, '+886900000000', N'內容', 'UCS2', 1, ?, 'hash', 7, '2026-12-01T00:00:00Z')""",
-				Long.class, organizationId, templateId, key);
+				VALUES (?, ?, '+886900000000', N'內容', 'UCS2', 1, ?, 'hash', ?, '2026-12-01T00:00:00Z')""",
+				Long.class, organizationId, templateId, key, memberId);
 	}
 
 	private void loginAs(long organizationId) {
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(MEMBER_ID, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser()).willReturn(
+				new CurrentUser(new MessagingFixture(jdbc).memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	private void givenQuota(long points) {
@@ -365,7 +370,7 @@ class QuotaTests {
 
 	private boolean tryReserve(long messageId, long points) {
 		try {
-			inTransaction(() -> service.reserve(organizationId, messageId, points, MEMBER_ID));
+			inTransaction(() -> service.reserve(organizationId, messageId, points, memberId));
 			return true;
 		}
 		catch (ApiException ex) {

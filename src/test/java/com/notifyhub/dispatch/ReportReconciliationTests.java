@@ -93,7 +93,8 @@ class ReportReconciliationTests {
 		fixture.excludeExistingMessagesFromDispatch();
 		organizationId = fixture.createOrganization(1000);
 		templateId = fixture.createTemplate(organizationId, "{{name}}", "ACTIVE");
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7L, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser())
+			.willReturn(new CurrentUser(fixture.memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	@Test

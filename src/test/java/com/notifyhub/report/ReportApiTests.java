@@ -86,7 +86,8 @@ class ReportApiTests {
 		fixture = new MessagingFixture(jdbc);
 		organizationId = fixture.createOrganization(1000);
 		templateId = fixture.createTemplate(organizationId, "測試內容", "ACTIVE");
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7L, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser())
+			.willReturn(new CurrentUser(fixture.memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	@Test
@@ -296,8 +297,8 @@ class ReportApiTests {
 		jdbc.update("""
 				INSERT INTO messages (organization_id, template_id, phone, content, encoding, segments, status,
 				                      idempotency_key, request_hash, created_by, created_at)
-				VALUES (?, ?, '+886900000000', N'測試內容', 'UCS2', ?, ?, ?, 'hash', 7, ?)""", organizationId,
-				templateId, segments, status, UUID.randomUUID().toString(),
+				VALUES (?, ?, '+886900000000', N'測試內容', 'UCS2', ?, ?, ?, 'hash', ?, ?)""", organizationId,
+				templateId, segments, status, UUID.randomUUID().toString(), fixture.memberId(organizationId),
 				Instant.parse(createdAt).atOffset(ZoneOffset.UTC));
 	}
 

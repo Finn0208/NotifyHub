@@ -46,6 +46,15 @@ class NotifyHubApplicationTests {
 	}
 
 	@Test
+	void createdByReferencesMembers() {
+		assertThat(jdbc.queryForList("""
+				SELECT OBJECT_NAME(parent_object_id) FROM sys.foreign_keys
+				WHERE referenced_object_id = OBJECT_ID('members') AND is_not_trusted = 0 AND is_disabled = 0""",
+				String.class))
+			.containsExactlyInAnyOrder("templates", "message_batches", "messages", "quota_transactions");
+	}
+
+	@Test
 	void testProfileHasNoFakeUser() {
 		assertThat(currentUserProviders).containsOnlyKeys("authenticatedCurrentUserProvider");
 	}

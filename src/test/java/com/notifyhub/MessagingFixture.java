@@ -21,6 +21,7 @@ public record MessagingFixture(JdbcTemplate jdbc) {
 	public long createOrganization(long points) {
 		long id = jdbc.queryForObject("INSERT INTO organizations (name) OUTPUT inserted.id VALUES (N'測試企業')",
 				Long.class);
+		createMember(id);
 		jdbc.update("INSERT INTO quota_accounts (organization_id, available) VALUES (?, ?)", id, points);
 		jdbc.update("""
 				INSERT INTO quota_transactions (organization_id, type, points, idempotency_key)
@@ -28,11 +29,25 @@ public record MessagingFixture(JdbcTemplate jdbc) {
 		return id;
 	}
 
+	/** created_by 的外鍵需要會員存在。這個會員沒有可用的密碼，不能登入。 */
+	public long createMember(long organizationId) {
+		return jdbc.queryForObject("""
+				INSERT INTO members (organization_id, email, name, password_hash, role, created_at, updated_at)
+				OUTPUT inserted.id
+				VALUES (?, CONCAT(LOWER(CONVERT(nvarchar(36), NEWID())), '@example.com'), N'測試會員', '{noop}', 'ADMIN',
+				        SYSUTCDATETIME(), SYSUTCDATETIME())""", Long.class, organizationId);
+	}
+
+	/** 企業的第一位會員。 */
+	public long memberId(long organizationId) {
+		return jdbc.queryForObject("SELECT MIN(id) FROM members WHERE organization_id = ?", Long.class, organizationId);
+	}
+
 	public long createTemplate(long organizationId, String content, String status) {
 		return jdbc.queryForObject("""
 				INSERT INTO templates (organization_id, name, content, status, created_by)
-				OUTPUT inserted.id VALUES (?, CONVERT(nvarchar(36), NEWID()), ?, ?, 7)""", Long.class,
-				organizationId, content, status);
+				OUTPUT inserted.id VALUES (?, CONVERT(nvarchar(36), NEWID()), ?, ?, ?)""", Long.class,
+				organizationId, content, status, memberId(organizationId));
 	}
 
 	/** 領取、回收與送達查詢不分企業，先排除其他測試留下的訊息。 */

@@ -362,7 +362,8 @@ class MessageApiTests {
 	}
 
 	private void loginAs(long organizationId) {
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser())
+			.willReturn(new CurrentUser(fixture.memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	/** 已失敗一次並退還額度的訊息；結果欄位刻意全部填值，用來確認重試時會清除。 */
