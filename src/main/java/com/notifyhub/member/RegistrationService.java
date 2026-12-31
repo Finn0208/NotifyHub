@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Instant;
 
 import com.notifyhub.common.Role;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -16,17 +15,17 @@ class RegistrationService {
 
 	private final MemberCreator memberCreator;
 
-	private final PasswordEncoder passwordEncoder;
+	private final PasswordHasher passwordHasher;
 
 	private final Clock clock;
 
 	private final TransactionTemplate transaction;
 
 	RegistrationService(OrganizationRepository organizations, MemberCreator memberCreator,
-			PasswordEncoder passwordEncoder, Clock clock, PlatformTransactionManager transactionManager) {
+			PasswordHasher passwordHasher, Clock clock, PlatformTransactionManager transactionManager) {
 		this.organizations = organizations;
 		this.memberCreator = memberCreator;
-		this.passwordEncoder = passwordEncoder;
+		this.passwordHasher = passwordHasher;
 		this.clock = clock;
 		this.transaction = new TransactionTemplate(transactionManager);
 	}
@@ -36,7 +35,7 @@ class RegistrationService {
 	 * email 重複時整個交易復原，不會留下沒有會員的企業。
 	 */
 	MemberResponse register(RegisterRequest request) {
-		String passwordHash = passwordEncoder.encode(request.password());
+		String passwordHash = passwordHasher.hash(request.password());
 		Instant now = clock.instant();
 		return transaction.execute(status -> {
 			Organization organization = organizations.save(new Organization(request.organizationName(), now));

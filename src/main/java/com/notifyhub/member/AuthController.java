@@ -17,14 +17,22 @@ class AuthController {
 
 	private final RegistrationService registrations;
 
-	AuthController(RegistrationService registrations) {
+	private final LoginService logins;
+
+	AuthController(RegistrationService registrations, LoginService logins) {
 		this.registrations = registrations;
+		this.logins = logins;
 	}
 
 	@PostMapping("/register")
 	@ResponseStatus(HttpStatus.CREATED)
 	MemberResponse register(@Valid @RequestBody RegisterRequest request) {
 		return registrations.register(request);
+	}
+
+	@PostMapping("/login")
+	LoginResponse login(@Valid @RequestBody LoginRequest request) {
+		return logins.login(request);
 	}
 
 }

@@ -10,6 +10,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
+import org.springframework.security.test.context.TestSecurityContextHolder;
 
 /**
  * 發送相關測試共用的資料準備與檢查，直接使用 SQL，不經過被測試的程式。
@@ -88,8 +90,11 @@ public record MessagingFixture(JdbcTemplate jdbc) {
 
 	public static <T> List<T> runConcurrently(List<Callable<T>> tasks) throws Exception {
 		try (ExecutorService executor = Executors.newFixedThreadPool(10)) {
+			// 讓其他執行緒的請求沿用 @WithMockUser 的登入身分
+			ExecutorService authenticated = new DelegatingSecurityContextExecutorService(executor,
+					TestSecurityContextHolder.getContext());
 			List<T> results = new ArrayList<>();
-			for (Future<T> future : executor.invokeAll(tasks)) {
+			for (Future<T> future : authenticated.invokeAll(tasks)) {
 				results.add(future.get());
 			}
 			return results;

@@ -32,6 +32,7 @@ class DevProfileTests {
 		registry.add("spring.datasource.url", () -> sqlServer.jdbcUrl("notifyhub_dev"));
 		registry.add("spring.datasource.username", sqlServer::getUsername);
 		registry.add("spring.datasource.password", sqlServer::getPassword);
+		registry.add("notifyhub.jwt.secret", () -> TestJwtSecret.VALUE);
 	}
 
 	@Test

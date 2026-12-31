@@ -8,6 +8,9 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
 
 	VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "請求資料有誤"),
+	UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "未登入或登入已失效"),
+	INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "email 或密碼錯誤"),
+	FORBIDDEN(HttpStatus.FORBIDDEN, "權限不足"),
 	NOT_FOUND(HttpStatus.NOT_FOUND, "找不到資源"),
 	INVALID_STATE(HttpStatus.CONFLICT, "目前狀態不允許此操作"),
 	VERSION_CONFLICT(HttpStatus.CONFLICT, "資料已被他人修改"),
