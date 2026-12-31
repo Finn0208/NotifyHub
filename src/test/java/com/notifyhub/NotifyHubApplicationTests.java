@@ -62,7 +62,11 @@ class NotifyHubApplicationTests {
 	@Test
 	void swaggerUiAndApiDocsAreAvailable() throws Exception {
 		mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
-		mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andExpect(jsonPath("$.openapi").exists());
+		mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andExpect(jsonPath("$.openapi").exists())
+			.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+			.andExpect(jsonPath("$.security[0].bearerAuth").exists())
+			.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").isEmpty())
+			.andExpect(jsonPath("$.paths['/api/v1/me'].get.security").doesNotExist());
 	}
 
 }

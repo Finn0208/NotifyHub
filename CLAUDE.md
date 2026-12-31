@@ -23,7 +23,7 @@ Java 25、Spring Boot 4.2、Maven、SQL Server 2022、Flyway、Spring Data JPA�
 
 ## 指令
 
-第一次使用前，先依 `README.md` 建立 `.env`。Finn 使用 Windows，以下為 PowerShell：
+第一次使用前，先依 `README.md` 建立 `.env`（資料庫密碼與 JWT 金鑰）。Finn 使用 Windows，以下為 PowerShell：
 
 ```powershell
 docker compose up -d                                              # 啟動 SQL Server
@@ -50,7 +50,7 @@ message/    單筆、批次、狀態轉換
 dispatch/   背景領取、重試、回收、送達查詢
 provider/   SmsProvider 與 mock
 report/     報表
-member/     會員、登入、JWT 與權限（階段 9）
+member/     會員、登入、JWT 與權限
 ```
 
 每個功能內分為 `Controller` → `Service` → `Repository`。Controller 只處理 HTTP，不回傳 Entity；跨功能只呼叫對方的 Service。唯一例外是 `report/`：它的查詢可以直接讀取其他功能的資料表，但不可寫入。
@@ -67,11 +67,12 @@ member/     會員、登入、JWT 與權限（階段 9）
 8. 日誌不可出現完整號碼、簡訊內容、密碼、token 或 email。
 9. repo 是公開的，不可提交金鑰、真實號碼或他人的私有程式碼。
 
-## 會員模組（階段 9）
+## 會員模組
 
-- 規格已寫在 `docs/`，到階段 9 才實作。其他功能只依賴 `CurrentUserProvider`。
-- 會員、權限、JWT 可移植 Finn 先前自己寫的程式碼，並調整到符合 `docs/`。先以 git 紀錄確認每個檔案的作者，不可移植其他人寫的程式碼。
-- 階段 9 完成前，假使用者只能在 `dev`、`test` profile 載入；完成後刪除。
+- 其他功能只依賴 `CurrentUserProvider`，不直接接觸會員資料表、JWT 或 Spring Security。
+- 權限集中在 `member/SecurityConfig`，由上而下比對。新增端點時，也要加入 `EndpointPermissionTests` 的清單，否則測試會失敗。
+- 沒有假使用者與預設帳號。只測業務規則的測試使用 `@WithMockUser` 並模擬 `CurrentUserProvider`；`created_by` 必須是存在的會員，由 `MessagingFixture` 建立。
+- 沿用他處的程式碼前，先以 git 紀錄確認作者，不可移植其他人寫的程式碼。
 
 ## Git
 
