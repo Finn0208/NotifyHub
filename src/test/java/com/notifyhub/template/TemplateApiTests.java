@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import com.jayway.jsonpath.JsonPath;
+import com.notifyhub.MessagingFixture;
 import com.notifyhub.TestDatabaseConfiguration;
 import com.notifyhub.common.ApiException;
 import com.notifyhub.common.CurrentUser;
@@ -33,6 +34,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -49,6 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(TestDatabaseConfiguration.class)
+@WithMockUser(roles = "OPERATOR")
 class TemplateApiTests {
 
 	private static final String TEMPLATES = "/api/v1/templates";
@@ -99,7 +102,8 @@ class TemplateApiTests {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.content").value("{{name}} 您好，驗證碼 {{code}}"))
 			.andExpect(jsonPath("$.createdAt").value(createdAt));
-		assertThat(jdbc.queryForObject("SELECT created_by FROM templates WHERE id = ?", Long.class, id)).isEqualTo(7);
+		assertThat(jdbc.queryForObject("SELECT created_by FROM templates WHERE id = ?", Long.class, id))
+			.isEqualTo(memberId(organizationId));
 	}
 
 	@Test
@@ -287,11 +291,18 @@ class TemplateApiTests {
 	}
 
 	private long createOrganization() {
-		return jdbc.queryForObject("INSERT INTO organizations (name) OUTPUT inserted.id VALUES (N'測試企業')", Long.class);
+		long id = jdbc.queryForObject("INSERT INTO organizations (name) OUTPUT inserted.id VALUES (N'測試企業')", Long.class);
+		new MessagingFixture(jdbc).createMember(id);
+		return id;
+	}
+
+	private long memberId(long organizationId) {
+		return new MessagingFixture(jdbc).memberId(organizationId);
 	}
 
 	private void loginAs(long organizationId) {
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7, organizationId, Role.OPERATOR));
+		given(currentUserProvider.currentUser()).willReturn(
+				new CurrentUser(memberId(organizationId), organizationId, Role.OPERATOR));
 	}
 
 	private String contentOf(long id) {

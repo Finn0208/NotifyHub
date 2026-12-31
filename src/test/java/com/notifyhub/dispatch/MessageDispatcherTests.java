@@ -47,6 +47,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -62,6 +63,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ActiveProfiles("test")
 @Import(TestDatabaseConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
+@WithMockUser(roles = "ADMIN")
 class MessageDispatcherTests {
 
 	private static final String MESSAGES = "/api/v1/messages";
@@ -113,7 +115,8 @@ class MessageDispatcherTests {
 		fixture.excludeExistingMessagesFromDispatch();
 		organizationId = fixture.createOrganization(QUOTA);
 		templateId = fixture.createTemplate(organizationId, "測試內容", "ACTIVE");
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser())
+			.willReturn(new CurrentUser(fixture.memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	@Test

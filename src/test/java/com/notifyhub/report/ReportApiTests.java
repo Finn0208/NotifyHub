@@ -33,6 +33,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -47,6 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(TestDatabaseConfiguration.class)
+@WithMockUser(roles = "ADMIN")
 class ReportApiTests {
 
 	private static final String DAILY = "/api/v1/reports/daily";
@@ -84,7 +86,8 @@ class ReportApiTests {
 		fixture = new MessagingFixture(jdbc);
 		organizationId = fixture.createOrganization(1000);
 		templateId = fixture.createTemplate(organizationId, "測試內容", "ACTIVE");
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7L, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser())
+			.willReturn(new CurrentUser(fixture.memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	@Test
@@ -294,8 +297,8 @@ class ReportApiTests {
 		jdbc.update("""
 				INSERT INTO messages (organization_id, template_id, phone, content, encoding, segments, status,
 				                      idempotency_key, request_hash, created_by, created_at)
-				VALUES (?, ?, '+886900000000', N'測試內容', 'UCS2', ?, ?, ?, 'hash', 7, ?)""", organizationId,
-				templateId, segments, status, UUID.randomUUID().toString(),
+				VALUES (?, ?, '+886900000000', N'測試內容', 'UCS2', ?, ?, ?, 'hash', ?, ?)""", organizationId,
+				templateId, segments, status, UUID.randomUUID().toString(), fixture.memberId(organizationId),
 				Instant.parse(createdAt).atOffset(ZoneOffset.UTC));
 	}
 

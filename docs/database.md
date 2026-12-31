@@ -16,7 +16,7 @@ erDiagram
     messages |o--o{ quota_transactions : causes
 ```
 
-`members` 與所有 `created_by` 的外鍵在階段 9 建立，見[會員](#會員)。在那之前，`created_by` 只存會員 ID 而不設外鍵。
+`members`（`V8`）與所有 `created_by` 的外鍵（`V9`）見[會員](#會員)。
 
 ## 結構
 
@@ -27,7 +27,7 @@ CREATE TABLE organizations (
     created_at  datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME()
 );
 
-CREATE TABLE members (                                      -- 階段 9
+CREATE TABLE members (
     id               bigint IDENTITY PRIMARY KEY,
     organization_id  bigint            NOT NULL REFERENCES organizations(id),
     email            nvarchar(254) COLLATE Latin1_General_100_BIN2 NOT NULL,  -- 已去除空白並轉為小寫
@@ -266,7 +266,7 @@ WHERE organization_id = :orgId AND available >= :n;
 
 ## 會員
 
-規則見 [requirements.md](requirements.md#36-會員與登入)，於階段 9 實作。
+規則見 [requirements.md](requirements.md#36-會員與登入)。
 
 - 密碼雜湊很慢，要在開啟交易之前計算，避免占用資料庫連線。
 - 註冊在同一個交易內依序寫入 `organizations` 與 `members`。同時以相同 email 註冊時，由 `uq_members_email` 擋下後到的請求並轉成 `DUPLICATE_EMAIL`，不留下沒有會員的企業。
@@ -282,6 +282,8 @@ WHERE organization_id = :orgId AND available >= :n;
    ```
 
 - 密碼正確時，以 `status = 'ACTIVE'`、`token_version` 等於先前讀到的值、且不在鎖定期間為條件，把次數歸零並清除 `locked_until`。更新 0 筆就視為登入失敗，不簽發 token。
+- 登入流程不可包在同一個交易內：失敗次數必須先提交，才能拋出 `INVALID_CREDENTIALS`，否則會隨例外復原。
+- 修改自己的密碼時，以 `status = 'ACTIVE'` 與比對時讀到的 `token_version` 為條件更新，避免覆蓋 `ADMIN` 同時進行的重設密碼或停用。
 - 修改會員的交易只更新 `members`，不可同時更新訊息或額度：寫入訊息與明細時會檢查 `created_by` 外鍵，可能等待被鎖定的會員，混在同一個交易就可能死結。
 
 `ADMIN` 修改、停用、啟用會員或重設密碼時，要防止兩位 `ADMIN` 同時停用或降級對方，使企業沒有 `ADMIN`：

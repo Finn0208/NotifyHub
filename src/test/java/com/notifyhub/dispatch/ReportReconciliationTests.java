@@ -31,6 +31,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -45,6 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(TestDatabaseConfiguration.class)
+@WithMockUser(roles = "ADMIN")
 class ReportReconciliationTests {
 
 	/** 台北時間 2020-01-01 23:59，扣款會發生在隔天。 */
@@ -91,7 +93,8 @@ class ReportReconciliationTests {
 		fixture.excludeExistingMessagesFromDispatch();
 		organizationId = fixture.createOrganization(1000);
 		templateId = fixture.createTemplate(organizationId, "{{name}}", "ACTIVE");
-		given(currentUserProvider.currentUser()).willReturn(new CurrentUser(7L, organizationId, Role.ADMIN));
+		given(currentUserProvider.currentUser())
+			.willReturn(new CurrentUser(fixture.memberId(organizationId), organizationId, Role.ADMIN));
 	}
 
 	@Test

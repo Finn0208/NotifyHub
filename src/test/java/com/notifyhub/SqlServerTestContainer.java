@@ -26,9 +26,6 @@ class SqlServerTestContainer extends MSSQLServerContainer {
 		sqlcmd("-i", "/init.sql");
 	}
 
-	void createDatabase(String name) {
-		sqlcmd("-Q", "CREATE DATABASE " + name);
-	}
 
 	String jdbcUrl(String database) {
 		return getJdbcUrl() + ";databaseName=" + database;

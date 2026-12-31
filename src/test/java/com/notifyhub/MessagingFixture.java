@@ -10,6 +10,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
+import org.springframework.security.test.context.TestSecurityContextHolder;
 
 /**
  * 發送相關測試共用的資料準備與檢查，直接使用 SQL，不經過被測試的程式。
@@ -19,6 +21,7 @@ public record MessagingFixture(JdbcTemplate jdbc) {
 	public long createOrganization(long points) {
 		long id = jdbc.queryForObject("INSERT INTO organizations (name) OUTPUT inserted.id VALUES (N'測試企業')",
 				Long.class);
+		createMember(id);
 		jdbc.update("INSERT INTO quota_accounts (organization_id, available) VALUES (?, ?)", id, points);
 		jdbc.update("""
 				INSERT INTO quota_transactions (organization_id, type, points, idempotency_key)
@@ -26,11 +29,25 @@ public record MessagingFixture(JdbcTemplate jdbc) {
 		return id;
 	}
 
+	/** created_by 的外鍵需要會員存在。這個會員沒有可用的密碼，不能登入。 */
+	public long createMember(long organizationId) {
+		return jdbc.queryForObject("""
+				INSERT INTO members (organization_id, email, name, password_hash, role, created_at, updated_at)
+				OUTPUT inserted.id
+				VALUES (?, CONCAT(LOWER(CONVERT(nvarchar(36), NEWID())), '@example.com'), N'測試會員', '{noop}', 'ADMIN',
+				        SYSUTCDATETIME(), SYSUTCDATETIME())""", Long.class, organizationId);
+	}
+
+	/** 企業的第一位會員。 */
+	public long memberId(long organizationId) {
+		return jdbc.queryForObject("SELECT MIN(id) FROM members WHERE organization_id = ?", Long.class, organizationId);
+	}
+
 	public long createTemplate(long organizationId, String content, String status) {
 		return jdbc.queryForObject("""
 				INSERT INTO templates (organization_id, name, content, status, created_by)
-				OUTPUT inserted.id VALUES (?, CONVERT(nvarchar(36), NEWID()), ?, ?, 7)""", Long.class,
-				organizationId, content, status);
+				OUTPUT inserted.id VALUES (?, CONVERT(nvarchar(36), NEWID()), ?, ?, ?)""", Long.class,
+				organizationId, content, status, memberId(organizationId));
 	}
 
 	/** 領取、回收與送達查詢不分企業，先排除其他測試留下的訊息。 */
@@ -88,8 +105,11 @@ public record MessagingFixture(JdbcTemplate jdbc) {
 
 	public static <T> List<T> runConcurrently(List<Callable<T>> tasks) throws Exception {
 		try (ExecutorService executor = Executors.newFixedThreadPool(10)) {
+			// 讓其他執行緒的請求沿用 @WithMockUser 的登入身分
+			ExecutorService authenticated = new DelegatingSecurityContextExecutorService(executor,
+					TestSecurityContextHolder.getContext());
 			List<T> results = new ArrayList<>();
-			for (Future<T> future : executor.invokeAll(tasks)) {
+			for (Future<T> future : authenticated.invokeAll(tasks)) {
 				results.add(future.get());
 			}
 			return results;

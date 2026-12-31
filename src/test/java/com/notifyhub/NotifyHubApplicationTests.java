@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Map;
+
 import com.notifyhub.common.CurrentUserProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +30,7 @@ class NotifyHubApplicationTests {
 	private MockMvc mvc;
 
 	@Autowired
-	private CurrentUserProvider currentUserProvider;
+	private Map<String, CurrentUserProvider> currentUserProviders;
 
 	@Test
 	void databaseUsesReadCommittedSnapshot() {
@@ -44,14 +46,27 @@ class NotifyHubApplicationTests {
 	}
 
 	@Test
-	void fixedUserIsAvailable() {
-		assertThat(currentUserProvider.currentUser()).isNotNull();
+	void createdByReferencesMembers() {
+		assertThat(jdbc.queryForList("""
+				SELECT OBJECT_NAME(parent_object_id) FROM sys.foreign_keys
+				WHERE referenced_object_id = OBJECT_ID('members') AND is_not_trusted = 0 AND is_disabled = 0""",
+				String.class))
+			.containsExactlyInAnyOrder("templates", "message_batches", "messages", "quota_transactions");
+	}
+
+	@Test
+	void testProfileHasNoFakeUser() {
+		assertThat(currentUserProviders).containsOnlyKeys("authenticatedCurrentUserProvider");
 	}
 
 	@Test
 	void swaggerUiAndApiDocsAreAvailable() throws Exception {
 		mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
-		mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andExpect(jsonPath("$.openapi").exists());
+		mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andExpect(jsonPath("$.openapi").exists())
+			.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+			.andExpect(jsonPath("$.security[0].bearerAuth").exists())
+			.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").isEmpty())
+			.andExpect(jsonPath("$.paths['/api/v1/me'].get.security").doesNotExist());
 	}
 
 }

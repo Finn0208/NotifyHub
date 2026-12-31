@@ -94,7 +94,7 @@ mock 的 `provider_message_id` 由訊息 ID 與預定結果組成，例如 `mock
 
 ## 階段 9：會員、權限、JWT
 
-規格見 [requirements.md](requirements.md#36-會員與登入)、[database.md](database.md#會員)、[api.md](api.md#會員階段-9)。這三份是目標，沿用的程式碼要調整到符合它們。
+規格見 [requirements.md](requirements.md#36-會員與登入)、[database.md](database.md#會員)、[api.md](api.md#會員)。這三份是目標，沿用的程式碼要調整到符合它們。
 
 **沿用既有程式碼**：會員、權限、JWT 可移植 Finn 先前自己寫的程式碼。移植前以 git 紀錄（`git log --follow`、`git blame`）逐檔確認作者；混有其他人修改的檔案不移植，改為重寫。
 

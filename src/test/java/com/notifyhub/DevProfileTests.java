@@ -6,39 +6,32 @@ import com.notifyhub.common.CurrentUserProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * 使用獨立資料庫，避免 dev 的示範資料與 migration 紀錄影響其他測試。
+ * dev profile 只提供本機資料庫的連線設定，沒有假使用者與示範資料。
  */
 @SpringBootTest(properties = "notifyhub.dispatch.enabled=false")
 @ActiveProfiles("dev")
+@Import(TestDatabaseConfiguration.class)
 class DevProfileTests {
+
+	@Autowired
+	private ApplicationContext context;
 
 	@Autowired
 	private JdbcTemplate jdbc;
 
-	@Autowired
-	private CurrentUserProvider currentUserProvider;
-
-	@DynamicPropertySource
-	static void dataSourceProperties(DynamicPropertyRegistry registry) {
-		SqlServerTestContainer sqlServer = SqlServerTestContainer.SHARED;
-		sqlServer.start();
-		sqlServer.createDatabase("notifyhub_dev");
-		registry.add("spring.datasource.url", () -> sqlServer.jdbcUrl("notifyhub_dev"));
-		registry.add("spring.datasource.username", sqlServer::getUsername);
-		registry.add("spring.datasource.password", sqlServer::getPassword);
-	}
-
 	@Test
-	void fixedUserBelongsToDemoOrganization() {
-		assertThat(jdbc.queryForObject("SELECT name FROM organizations WHERE id = ?", String.class,
-				currentUserProvider.currentUser().organizationId()))
-			.isEqualTo("示範企業");
+	void hasNoFakeUserOrDemoData() {
+		assertThat(context.getBeansOfType(CurrentUserProvider.class))
+			.containsOnlyKeys("authenticatedCurrentUserProvider");
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE version IS NULL",
+				Integer.class))
+			.isZero();
 	}
 
 }

@@ -1,14 +1,14 @@
 # API 清單
 
 - 前綴為 `/api/v1`，格式為 JSON。實作後以 Swagger UI 為準，這裡是設計基準。
-- 除了註冊與登入，都需要 `Authorization: Bearer <token>`（階段 9 起）；權限見 [requirements.md](requirements.md#2-角色與權限)。
+- 除了註冊與登入，都需要 `Authorization: Bearer <token>`；權限見 [requirements.md](requirements.md#2-角色與權限)。
 - 企業 ID 一律取自目前使用者，**不接受由請求傳入**。
 - 列表使用 `page`（從 0 開始）與 `size`（預設 20、上限 100；`page` 上限 1,000,000），回傳 `items`、`page`、`size`、`totalItems`。
 - 標示 🔑 的端點必須帶 `Idempotency-Key` header。
 
 ## 端點
 
-### 會員（階段 9）
+### 會員
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
@@ -27,8 +27,8 @@
 - 註冊帶 `organizationName`、`email`、`name`、`password`；建立會員帶 `email`、`name`、`role`、`password`。成功都回 201 與會員資料，不含 token。
 - 企業名稱與姓名必填、最多 100 字；email 最多 254 字。格式或密碼長度不符回 `VALIDATION_FAILED`，email 已被使用回 `DUPLICATE_EMAIL`。
 - 會員資料含 `id`、`email`、`name`、`role`、`status`、`createdAt`；`/me` 另含 `organizationName`。
-- 登入失敗一律回 `INVALID_CREDENTIALS`，不區分原因，包括連續 5 次密碼錯誤而鎖定 15 分鐘的期間。
-- `PUT /me/password` 帶 `currentPassword` 與 `newPassword`，目前密碼錯誤回 `VALIDATION_FAILED`，`field` 為 `currentPassword`。`PUT /members/{id}/password` 帶 `newPassword`。兩者成功都回 204，該會員先前的 token 全部失效。
+- 登入失敗一律回 `INVALID_CREDENTIALS`，不區分原因，包括連續 5 次密碼錯誤而鎖定 15 分鐘的期間。email 格式不符、密碼超過 72 bytes 也視為登入失敗；只有未填寫 email 或密碼時回 `VALIDATION_FAILED`。
+- `PUT /me/password` 帶 `currentPassword` 與 `newPassword`，目前密碼錯誤回 `VALIDATION_FAILED`，`field` 為 `currentPassword`。`PUT /members/{id}/password` 帶 `newPassword`。兩者成功都回 204，該會員先前的 token 全部失效。修改自己的密碼時，若密碼同時被 `ADMIN` 重設或會員被停用，回 `UNAUTHENTICATED`，不會覆蓋。
 - 停用自己、修改自己的角色，或以 `/members/{id}/password` 重設自己的密碼，回 `INVALID_STATE`。停用已停用、或啟用已啟用的會員也回 `INVALID_STATE`。
 - 其他企業的會員回 `NOT_FOUND`。
 

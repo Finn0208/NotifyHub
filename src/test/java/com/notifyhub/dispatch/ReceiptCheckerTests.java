@@ -382,9 +382,9 @@ class ReceiptCheckerTests {
 				INSERT INTO messages (organization_id, template_id, phone, content, encoding, segments,
 				                      next_attempt_at, idempotency_key, request_hash, created_by, created_at)
 				OUTPUT inserted.id
-				VALUES (?, ?, ?, N'測試內容', 'UCS2', 1, '2020-01-01T00:00:00Z', ?, 'hash', 7,
+				VALUES (?, ?, ?, N'測試內容', 'UCS2', 1, '2020-01-01T00:00:00Z', ?, 'hash', ?,
 				        '2020-01-01T00:00:00Z')""", Long.class, organizationId, templateId,
-				"+88690000" + lastFourDigits, UUID.randomUUID().toString());
+				"+88690000" + lastFourDigits, UUID.randomUUID().toString(), fixture.memberId(organizationId));
 		jdbc.update("""
 				INSERT INTO quota_transactions (organization_id, message_id, type, points)
 				VALUES (?, ?, 'RESERVE', 1)""", organizationId, id);
