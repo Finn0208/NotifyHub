@@ -9,6 +9,7 @@
 - 功能、狀態流程與計費規則：`docs/requirements.md`
 - 資料表、領取佇列與額度更新方式：`docs/database.md`
 - 端點與錯誤代碼：`docs/api.md`
+- 前端畫面、技術與呼叫 API 的規則：`docs/frontend.md`
 - 階段、依賴與完成條件：`docs/plan.md`
 
 一次只做一個階段，不提前實作後面的功能。實作與文件不一致時，先問 Finn，再於同一個 PR 更新文件。
@@ -19,6 +20,7 @@ Java 25、Spring Boot 4.2、Maven、SQL Server 2022、Flyway、Spring Data JPA�
 
 - 套件版本交給 Spring Boot 管理，只有它沒管理的才自行指定。
 - 許多網路範例仍是 Spring Boot 3，starter 名稱與 Jackson 套件可能不同，請以 4.2 官方文件為準。
+- 前端（`frontend/`，階段 10 起）：Vue 3、JavaScript、PrimeVue。PrimeVue 固定第 4 版，不可升級到第 5 版，原因與安裝指令見 `docs/frontend.md`。
 - SQL Server 的型別、索引與鎖定寫法見 `docs/database.md`，不要套用 PostgreSQL 或 MySQL 語法。
 
 ## 指令
