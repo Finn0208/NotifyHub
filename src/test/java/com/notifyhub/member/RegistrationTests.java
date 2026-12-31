@@ -141,6 +141,24 @@ class RegistrationTests {
 		}
 	}
 
+	/** 登入會拒絕全為空白的密碼，若能註冊，帳號就無法登入。 */
+	@Test
+	void passwordCannotBeAllWhitespace() throws Exception {
+		expectInvalid("password", " ".repeat(12));
+		// 全形空白
+		expectInvalid("password", "\u3000".repeat(12));
+	}
+
+	@Test
+	void whitespaceAroundPasswordIsKept() throws Exception {
+		String password = "  " + PASSWORD + " ";
+		register(Map.of("password", password)).andExpect(status().isCreated());
+
+		String hash = jdbc.queryForObject("SELECT password_hash FROM members WHERE email = ?", String.class, email);
+		assertThat(passwordEncoder.matches(password, hash)).isTrue();
+		assertThat(passwordEncoder.matches(PASSWORD, hash)).isFalse();
+	}
+
 	private void expectInvalid(String field, String value) throws Exception {
 		Map<String, String> change = new HashMap<>();
 		change.put(field, value);
