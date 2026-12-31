@@ -5,6 +5,7 @@
 ```mermaid
 erDiagram
     organizations ||--|| quota_accounts : has
+    organizations ||--o{ members : employs
     organizations ||--o{ templates : owns
     organizations ||--o{ message_batches : owns
     organizations ||--o{ messages : owns
@@ -15,7 +16,7 @@ erDiagram
     messages |o--o{ quota_transactions : causes
 ```
 
-會員相關資料表**待補**。`created_by` 先存會員 ID 而不設外鍵，型別暫定 `bigint`，取得影迷地後再確認並補上外鍵。
+`members` 與所有 `created_by` 的外鍵在階段 9 建立，見[會員](#會員)。在那之前，`created_by` 只存會員 ID 而不設外鍵。
 
 ## 結構
 
@@ -25,6 +26,24 @@ CREATE TABLE organizations (
     name        nvarchar(100)     NOT NULL,
     created_at  datetimeoffset(6) NOT NULL DEFAULT SYSUTCDATETIME()
 );
+
+CREATE TABLE members (                                      -- 階段 9
+    id               bigint IDENTITY PRIMARY KEY,
+    organization_id  bigint            NOT NULL REFERENCES organizations(id),
+    email            nvarchar(254) COLLATE Latin1_General_100_BIN2 NOT NULL,  -- 已去除空白並轉為小寫
+    name             nvarchar(100)     NOT NULL,
+    password_hash    nvarchar(200)     NOT NULL,            -- 含演算法前綴，例如 {bcrypt}
+    role             nvarchar(20)      NOT NULL
+                     CHECK (role IN ('ADMIN', 'OPERATOR', 'VIEWER')),
+    status           nvarchar(20)      NOT NULL DEFAULT 'ACTIVE'
+                     CHECK (status IN ('ACTIVE', 'DISABLED')),
+    token_version    int               NOT NULL DEFAULT 0,  -- 加 1 會使先前的 token 全部失效
+    created_at       datetimeoffset(6) NOT NULL,            -- 由應用程式的 Clock 寫入，刻意不設預設值
+    updated_at       datetimeoffset(6) NOT NULL,
+    CONSTRAINT uq_members_email UNIQUE (email)
+);
+
+CREATE INDEX idx_members_org ON members (organization_id, id DESC);
 
 CREATE TABLE templates (
     id               bigint IDENTITY PRIMARY KEY,
@@ -236,6 +255,34 @@ WHERE organization_id = :orgId AND available >= :n;
 
 - `available = ΣTOP_UP − ΣRESERVE + ΣRELEASE`
 - `reserved = ΣRESERVE − ΣCAPTURE − ΣRELEASE`
+
+## 會員
+
+規則見 [requirements.md](requirements.md#36-會員與登入)，於階段 9 實作。
+
+- 密碼雜湊很慢，要在開啟交易之前計算，避免占用資料庫連線。
+- 註冊在同一個交易內依序寫入 `organizations` 與 `members`。同時以相同 email 註冊時，由 `uq_members_email` 擋下後到的請求並轉成 `DUPLICATE_EMAIL`，不留下沒有會員的企業。
+- `token_version` 以 `token_version = token_version + 1` 更新，不可先讀再寫。
+- 修改會員的交易只更新 `members`，不可同時更新訊息或額度：寫入訊息與明細時會檢查 `created_by` 外鍵，可能等待被鎖定的會員，混在同一個交易就可能死結。
+
+`ADMIN` 修改、停用、啟用會員或重設密碼時，要防止兩位 `ADMIN` 同時停用或降級對方，使企業沒有 `ADMIN`：
+
+1. 鎖定企業，讓同一企業的會員管理依序執行。`UPDLOCK` 不會擋住其他交易檢查企業的外鍵。
+
+   ```sql
+   SELECT id FROM organizations WITH (UPDLOCK, ROWLOCK) WHERE id = :orgId;
+   ```
+
+2. 取得鎖之後，重新讀取操作者。若已不是 `ACTIVE` 的 `ADMIN`，回 `FORBIDDEN`。不可使用取得鎖之前讀到的資料。
+3. 更新目標會員。目標不可是操作者自己（姓名除外），所以操作者一定仍是 `ADMIN`，不必另外計算人數。
+
+### 補上 `created_by` 外鍵
+
+`templates`、`message_batches`、`messages`、`quota_transactions` 的 `created_by` 都參照 `members(id)`；`quota_transactions` 由背景程序寫入時仍為 `NULL`。
+
+階段 9 之前的本機資料是由假使用者（ID 為 1）建立，沒有對應的會員，加上外鍵時會失敗。這些只是示範資料，因此不寫轉換程式，而是以 `docker compose down -v` 刪除本機資料庫後重建。不可用 `WITH NOCHECK` 略過既有資料。
+
+新的外鍵會讓寫入時多檢查一次 `members`。訊息的多列 `INSERT` 要保留 `OPTION (LOOP JOIN)`，額度明細維持單列 `INSERT` 的 JDBC batch（見[額度](#額度)），避免改成掃描整張表。
 
 ## 其他決定
 

@@ -1,16 +1,36 @@
 # API 清單
 
 - 前綴為 `/api/v1`，格式為 JSON。實作後以 Swagger UI 為準，這裡是設計基準。
-- 除了會員相關端點，都需要登入；權限見 [requirements.md](requirements.md#2-角色與權限)。
+- 除了註冊與登入，都需要 `Authorization: Bearer <token>`（階段 9 起）；權限見 [requirements.md](requirements.md#2-角色與權限)。
 - 企業 ID 一律取自目前使用者，**不接受由請求傳入**。
 - 列表使用 `page`（從 0 開始）與 `size`（預設 20、上限 100；`page` 上限 1,000,000），回傳 `items`、`page`、`size`、`totalItems`。
 - 標示 🔑 的端點必須帶 `Idempotency-Key` header。
 
 ## 端點
 
-### 會員（待補）
+### 會員（階段 9）
 
-註冊、登入、JWT 相關端點，取得影迷地後再定義。
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| POST | `/auth/register` | 建立企業與第一位 `ADMIN`，不需登入 |
+| POST | `/auth/login` | 以 email 與密碼取得 token，不需登入 |
+| GET | `/me` | 自己的資料與企業名稱 |
+| PUT | `/me/password` | 修改自己的密碼 |
+| GET | `/members` | 會員列表，可用 `status` 篩選，新的在前（ADMIN） |
+| POST | `/members` | 建立會員（ADMIN） |
+| GET | `/members/{id}` | 會員詳情（ADMIN） |
+| PUT | `/members/{id}` | 修改姓名與角色（ADMIN） |
+| POST | `/members/{id}/disable` | 停用（ADMIN） |
+| POST | `/members/{id}/enable` | 重新啟用（ADMIN） |
+| PUT | `/members/{id}/password` | 重設其他會員的密碼（ADMIN） |
+
+- 註冊帶 `organizationName`、`email`、`name`、`password`；建立會員帶 `email`、`name`、`role`、`password`。成功都回 201 與會員資料，不含 token。
+- 企業名稱與姓名必填、最多 100 字；email 最多 254 字。格式或密碼長度不符回 `VALIDATION_FAILED`，email 已被使用回 `DUPLICATE_EMAIL`。
+- 會員資料含 `id`、`email`、`name`、`role`、`status`、`createdAt`；`/me` 另含 `organizationName`。
+- 登入失敗一律回 `INVALID_CREDENTIALS`，不區分原因。
+- `PUT /me/password` 帶 `currentPassword` 與 `newPassword`，目前密碼錯誤回 `VALIDATION_FAILED`，`field` 為 `currentPassword`。`PUT /members/{id}/password` 帶 `newPassword`。兩者成功都回 204，該會員先前的 token 全部失效。
+- 停用自己、修改自己的角色，或以 `/members/{id}/password` 重設自己的密碼，回 `INVALID_STATE`。停用已停用、或啟用已啟用的會員也回 `INVALID_STATE`。
+- 其他企業的會員回 `NOT_FOUND`。
 
 ### 模板
 
@@ -81,6 +101,20 @@
 
 ## 範例
 
+### 登入
+
+`POST /api/v1/auth/login`
+
+```json
+{ "email": "admin@example.com", "password": "correct horse battery" }
+```
+
+`200 OK`
+
+```json
+{ "accessToken": "eyJ...", "tokenType": "Bearer", "expiresIn": 7200 }
+```
+
 ### 單筆發送
 
 `POST /api/v1/messages`
@@ -145,12 +179,14 @@
 | HTTP | code | 情況 |
 |---|---|---|
 | 400 | `VALIDATION_FAILED` | 欄位格式錯誤、缺少 `Idempotency-Key` |
-| 401 | `UNAUTHENTICATED` | 未登入或 token 無效 |
+| 401 | `UNAUTHENTICATED` | 未登入，或 token 無效、過期、已失效 |
+| 401 | `INVALID_CREDENTIALS` | 登入的 email 或密碼錯誤，或會員已停用 |
 | 403 | `FORBIDDEN` | 角色權限不足 |
 | 404 | `NOT_FOUND` | 不存在，或屬於其他企業 |
 | 409 | `INVALID_STATE` | 目前狀態不允許此操作 |
 | 409 | `VERSION_CONFLICT` | 模板已被他人修改 |
 | 409 | `DUPLICATE_NAME` | 模板名稱重複 |
+| 409 | `DUPLICATE_EMAIL` | email 已被使用 |
 | 409 | `IDEMPOTENCY_CONFLICT` | 相同 key 但內容不同 |
 | 422 | `INSUFFICIENT_QUOTA` | 額度不足 |
 | 422 | `INVALID_RECIPIENTS` | 號碼錯誤、重複或缺少變數 |

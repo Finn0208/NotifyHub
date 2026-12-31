@@ -2,7 +2,7 @@
 
 每個階段對應一個 GitHub Issue、一個分支與一個 PR。前一階段測試通過並合併後，再開始下一階段。
 
-會員模組原本應該最先做，但影迷地的程式碼尚未取得，所以先用 `CurrentUserProvider` 隔開，業務功能不必等它。額度比發送更早做，因為建立訊息時就要在同一個交易內預扣。
+會員模組排在最後，先用 `CurrentUserProvider` 隔開，業務功能不必等它。額度比發送更早做，因為建立訊息時就要在同一個交易內預扣。
 
 | 階段 | 內容 | 依賴 |
 |---|---|---|
@@ -14,7 +14,7 @@
 | 6 | 批次與預約發送 | 5 |
 | 7 | 送達回報 | 5 |
 | 8 | 報表 | 6、7 |
-| 9 | 會員、權限、JWT | 1，以及影迷地 repo |
+| 9 | 會員、權限、JWT | 1–8（需為所有端點補上權限） |
 
 ## 階段 1：專案骨架
 
@@ -94,14 +94,50 @@ mock 的 `provider_message_id` 由訊息 ID 與預定結果組成，例如 `mock
 
 ## 階段 9：會員、權限、JWT
 
-**開始前需要**：影迷地的 repo 存取權，以及隊友同意在公開 repo 使用（或只參考設計後重寫）。
+規格見 [requirements.md](requirements.md#36-會員與登入)、[database.md](database.md#會員)、[api.md](api.md#會員階段-9)。這三份是目標，沿用的程式碼要調整到符合它們。
 
-- 閱讀影迷地後，先補上規格、資料表與 API，再實作
-- 以真實登入取代固定使用者，並補上 `created_by` 外鍵
-- 依 [requirements.md](requirements.md#2-角色與權限) 的權限表，為所有既有端點補上角色檢查，不足時回 403 `FORBIDDEN`：
-  - `VIEWER` 只能查詢，不可建立、修改、啟用、封存模板，也不可發送、取消或手動重試
-  - 只有 `ADMIN` 可以加值
-  - 在此之前的階段只做企業隔離，不檢查角色
-- 恢復 README 的 `SPRING_DATASOURCE_*` 說明：沒有 `dev` profile 時，如何以環境變數指定資料庫
+**沿用既有程式碼**：會員、權限、JWT 可移植 Finn 先前自己寫的程式碼。移植前以 git 紀錄（`git log --follow`、`git blame`）逐檔確認作者；混有其他人修改的檔案不移植，改為重寫。
 
-**完成條件**：每個端點都有權限測試，涵蓋各角色允許與拒絕的情況；跨企業存取回 404；JWT 金鑰只來自環境變數。
+建議依以下順序實作，每一步測試通過就 commit：
+
+1. **資料表與帳號**：`members`、註冊、密碼雜湊。
+2. **登入與 JWT**：
+   - 使用 `spring-boot-starter-security-oauth2-resource-server`，以 `NimbusJwtEncoder`、`NimbusJwtDecoder` 簽發與驗證（HS256），不自行解析 JWT。移植的程式碼若使用其他 JWT 套件，改用這組。
+   - 金鑰由環境變數 `NOTIFYHUB_JWT_SECRET` 提供，為 Base64 編碼、解碼後至少 32 bytes。在 `application.properties` 寫成 `notifyhub.jwt.secret=${NOTIFYHUB_JWT_SECRET:}`，才能同時讀到 `.env`；`.env.example` 只放空值與產生方式。測試執行時隨機產生。
+   - 簽發時間與有效期限檢查都使用注入的 `Clock`（`JwtTimestampValidator#setClock`）。預設允許 60 秒時鐘誤差。
+   - 簽章驗證後，由 `Converter<Jwt, AbstractAuthenticationToken>` 讀取會員，檢查狀態與 token 版本，不符時丟出 `InvalidBearerTokenException`。
+3. **取代固定使用者**：`CurrentUserProvider` 改由登入資訊取得，刪除 `FixedCurrentUserProvider`、`db/dev` 的示範企業與相關設定。示範資料改由註冊建立，repo 不放預設帳號與密碼。
+4. **角色檢查**：集中寫在 `SecurityFilterChain`，不分散到各 Controller。由上而下比對，第一個符合的規則生效：
+
+   | 路徑 | 允許 |
+   |---|---|
+   | `ERROR` dispatch | 所有人，否則錯誤會被蓋成 401 |
+   | `POST /auth/register`、`POST /auth/login`、Swagger UI、`/v3/api-docs/**` | 所有人 |
+   | `/me/**`（含 `/me`） | 已登入 |
+   | `/members/**`（含 `/members`）、`POST /quota/top-ups` | `ADMIN` |
+   | `GET /api/v1/**`、`POST /templates/{id}/preview` | 已登入 |
+   | 其他 `/api/v1/**` | `ADMIN`、`OPERATOR` |
+   | 其餘路徑 | 拒絕 |
+
+   除了 Swagger 相關路徑，表中省略 `/api/v1` 前綴。
+5. **會員管理**：`/members` 與 `/me/password`。
+6. **`created_by` 外鍵**：用另一個 migration 補上。既有測試直接寫入的會員 ID 7 並不存在，改為先由 `MessagingFixture` 建立會員。
+7. **文件**：README 補上金鑰設定、重建本機資料庫、註冊與在 Swagger UI 使用 token 的步驟，並恢復 `SPRING_DATASOURCE_*` 說明（沒有 `dev` profile 時，如何以環境變數指定資料庫）。
+
+**容易出錯的地方**
+
+- 認證與授權失敗發生在 Controller 之前，不會經過 `GlobalExceptionHandler`。要自訂 `AuthenticationEntryPoint` 與 `AccessDeniedHandler` 回傳相同的錯誤格式，並同時設定在 `oauth2ResourceServer` 與 `exceptionHandling`。
+- 若改用 `@PreAuthorize`，`AccessDeniedException` 會被 `GlobalExceptionHandler` 的 `Exception` 處理攔下而變成 500，必須另外處理。
+- 只用 `Authorization` header 而不用 cookie，因此停用 CSRF 與 session（`STATELESS`）。
+- `BCryptPasswordEncoder` 遇到超過 72 bytes 的新密碼會丟出例外，要先驗證並回 400。使用 `PasswordEncoderFactories.createDelegatingPasswordEncoder()`，日後才能更換演算法。
+- `record` 的 `toString()` 會印出所有欄位，含密碼或 token 的請求與回應不可寫入日誌。
+- 加入 Spring Security 後，既有 API 測試會全部變成 401。只測業務規則的測試以 `@WithMockUser` 指定角色，並保留對 `CurrentUserProvider` 的模擬；權限測試則必須註冊、登入並使用真的 token。
+
+**完成條件**
+
+- 每個端點都有權限測試，涵蓋各角色允許與拒絕的情況，以及未登入回 401。新增端點卻沒有加入測試清單時，測試會失敗。
+- 跨企業存取回 404。
+- 過期、簽章錯誤、會員已停用、修改密碼前簽發的 token 都回 401；降級後的下一個請求就套用新角色。
+- 兩位 `ADMIN` 同時停用對方，只有一方成功。同時以相同 email 註冊，只建立一個企業。
+- JWT 金鑰只來自環境變數，缺少或過短時無法啟動。沒有 `dev` profile 也能啟動，且任何 profile 都沒有假使用者。
+- 日誌測試確認沒有密碼、token 與 email。

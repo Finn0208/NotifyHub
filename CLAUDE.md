@@ -50,6 +50,7 @@ message/    單筆、批次、狀態轉換
 dispatch/   背景領取、重試、回收、送達查詢
 provider/   SmsProvider 與 mock
 report/     報表
+member/     會員、登入、JWT 與權限（階段 9）
 ```
 
 每個功能內分為 `Controller` → `Service` → `Repository`。Controller 只處理 HTTP，不回傳 Entity；跨功能只呼叫對方的 Service。
@@ -63,12 +64,14 @@ report/     報表
 5. 時間一律注入 `Clock`，不直接呼叫 `Instant.now()`；時間欄位用 `Instant`。
 6. 已合併的 Flyway migration 不可修改，只能新增。
 7. 併發與 SQL 行為用 Testcontainers 的 SQL Server 測試，不用 H2。
-8. 日誌不可出現完整號碼或簡訊內容。
-9. repo 是公開的，不可提交金鑰、真實號碼或影迷地的私有程式碼。
+8. 日誌不可出現完整號碼、簡訊內容、密碼、token 或 email。
+9. repo 是公開的，不可提交金鑰、真實號碼或他人的私有程式碼。
 
-## 會員模組：待補
+## 會員模組（階段 9）
 
-會員與 JWT 預計沿用「影迷地」，但程式碼尚未提供。不要猜測或自行實作；其他功能只依賴 `CurrentUserProvider`。假使用者只能在 `dev`、`test` profile 載入。
+- 規格已寫在 `docs/`，到階段 9 才實作。其他功能只依賴 `CurrentUserProvider`。
+- 會員、權限、JWT 可移植 Finn 先前自己寫的程式碼，並調整到符合 `docs/`。先以 git 紀錄確認每個檔案的作者，不可移植其他人寫的程式碼。
+- 階段 9 完成前，假使用者只能在 `dev`、`test` profile 載入；完成後刪除。
 
 ## Git
 
