@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.jayway.jsonpath.JsonPath;
+import com.notifyhub.common.Role;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,6 +40,17 @@ record MemberAccounts(MockMvc mvc, JdbcTemplate jdbc, JsonMapper json) {
 		long id = JsonPath.<Number>read(body, "$.id").longValue();
 		return new Account(id,
 				jdbc.queryForObject("SELECT organization_id FROM members WHERE id = ?", Long.class, id), email);
+	}
+
+	/** 在同一個企業新增會員，密碼與 admin 相同。 */
+	Account addMember(Account admin, Role role) {
+		String email = UUID.randomUUID() + "@example.com";
+		long id = jdbc.queryForObject("""
+				INSERT INTO members (organization_id, email, name, password_hash, role, created_at, updated_at)
+				OUTPUT inserted.id
+				SELECT organization_id, ?, name, password_hash, ?, created_at, updated_at FROM members WHERE id = ?""",
+				Long.class, email, role.name(), admin.id());
+		return new Account(id, admin.organizationId(), email);
 	}
 
 	ResultActions login(String email, String password) throws Exception {
