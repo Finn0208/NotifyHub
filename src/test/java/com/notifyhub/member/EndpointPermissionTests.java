@@ -1,5 +1,6 @@
 package com.notifyhub.member;
 
+import static com.notifyhub.member.MemberAccounts.PASSWORD;
 import static com.notifyhub.member.MemberAccounts.bearer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -103,7 +104,27 @@ class EndpointPermissionTests {
 			new Endpoint("GET /api/v1/reports/daily.csv", EVERYONE,
 					data -> get("/api/v1/reports/daily.csv" + REPORT_PERIOD)),
 			new Endpoint("GET /api/v1/reports/templates", EVERYONE,
-					data -> get("/api/v1/reports/templates" + REPORT_PERIOD)));
+					data -> get("/api/v1/reports/templates" + REPORT_PERIOD)),
+			new Endpoint("GET /api/v1/me", EVERYONE, data -> get("/api/v1/me")),
+			new Endpoint("PUT /api/v1/me/password", EVERYONE,
+					data -> json(put("/api/v1/me/password"),
+							"{\"currentPassword\": \"" + PASSWORD + "\", \"newPassword\": \"another long password\"}")),
+			new Endpoint("GET /api/v1/members", ADMIN_ONLY, data -> get("/api/v1/members")),
+			new Endpoint("POST /api/v1/members", ADMIN_ONLY,
+					data -> json(post("/api/v1/members"), "{\"email\": \"" + UUID.randomUUID()
+							+ "@example.com\", \"name\": \"新會員\", \"role\": \"VIEWER\", \"password\": \"" + PASSWORD + "\"}")),
+			new Endpoint("GET /api/v1/members/{id}", ADMIN_ONLY,
+					data -> get("/api/v1/members/{id}", data.activeMember())),
+			new Endpoint("PUT /api/v1/members/{id}", ADMIN_ONLY,
+					data -> json(put("/api/v1/members/{id}", data.activeMember()),
+							"{\"name\": \"改名\", \"role\": \"OPERATOR\"}")),
+			new Endpoint("POST /api/v1/members/{id}/disable", ADMIN_ONLY,
+					data -> post("/api/v1/members/{id}/disable", data.activeMember())),
+			new Endpoint("POST /api/v1/members/{id}/enable", ADMIN_ONLY,
+					data -> post("/api/v1/members/{id}/enable", data.disabledMember())),
+			new Endpoint("PUT /api/v1/members/{id}/password", ADMIN_ONLY,
+					data -> json(put("/api/v1/members/{id}/password", data.activeMember()),
+							"{\"newPassword\": \"another long password\"}")));
 
 	private record Endpoint(String name, Set<Role> allowed, Function<Data, MockHttpServletRequestBuilder> request) {
 
@@ -115,7 +136,8 @@ class EndpointPermissionTests {
 	}
 
 	/** 每個案例各自建立，讓有權限的請求都能成功。 */
-	private record Data(long draftTemplate, long activeTemplate, long pendingMessage, long failedMessage, long batch) {
+	private record Data(long draftTemplate, long activeTemplate, long pendingMessage, long failedMessage, long batch,
+			long activeMember, long disabledMember) {
 	}
 
 	@Autowired
@@ -132,6 +154,12 @@ class EndpointPermissionTests {
 
 	private MessagingFixture fixture;
 
+	private MemberAccounts accounts;
+
+	private Account admin;
+
+	private String passwordHash;
+
 	private long organizationId;
 
 	private final Map<Role, String> tokens = new EnumMap<>(Role.class);
@@ -139,8 +167,9 @@ class EndpointPermissionTests {
 	@BeforeAll
 	void loginAsEveryRole() throws Exception {
 		fixture = new MessagingFixture(jdbc);
-		MemberAccounts accounts = new MemberAccounts(mvc, jdbc, json);
-		Account admin = accounts.register();
+		accounts = new MemberAccounts(mvc, jdbc, json);
+		admin = accounts.register();
+		passwordHash = jdbc.queryForObject("SELECT password_hash FROM members WHERE id = ?", String.class, admin.id());
 		organizationId = admin.organizationId();
 		for (Role role : Role.values()) {
 			tokens.put(role, accounts.token(accounts.addMember(admin, role)));
@@ -149,8 +178,11 @@ class EndpointPermissionTests {
 	}
 
 	@AfterEach
-	void excludeMessagesFromOtherTests() {
+	void restoreSharedState() {
 		fixture.excludeExistingMessagesFromDispatch();
+		// 修改密碼會使 token 失效，還原後其他案例才能繼續使用
+		jdbc.update("UPDATE members SET password_hash = ?, token_version = 0 WHERE organization_id = ?", passwordHash,
+				organizationId);
 	}
 
 	@Test
@@ -221,7 +253,10 @@ class EndpointPermissionTests {
 		long pending = createAsAdmin(messageRequest(active));
 		long failed = createAsAdmin(messageRequest(active));
 		jdbc.update("UPDATE messages SET status = 'FAILED', next_attempt_at = NULL WHERE id = ?", failed);
-		return new Data(draft, active, pending, failed, createAsAdmin(batchRequest(active)));
+		long disabled = accounts.addMember(admin, Role.VIEWER).id();
+		jdbc.update("UPDATE members SET status = 'DISABLED' WHERE id = ?", disabled);
+		return new Data(draft, active, pending, failed, createAsAdmin(batchRequest(active)),
+				accounts.addMember(admin, Role.VIEWER).id(), disabled);
 	}
 
 	private long createAsAdmin(MockHttpServletRequestBuilder request) throws Exception {
