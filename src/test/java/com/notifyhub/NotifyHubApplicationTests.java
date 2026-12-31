@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Map;
+
 import com.notifyhub.common.CurrentUserProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +30,7 @@ class NotifyHubApplicationTests {
 	private MockMvc mvc;
 
 	@Autowired
-	private CurrentUserProvider currentUserProvider;
+	private Map<String, CurrentUserProvider> currentUserProviders;
 
 	@Test
 	void databaseUsesReadCommittedSnapshot() {
@@ -44,8 +46,8 @@ class NotifyHubApplicationTests {
 	}
 
 	@Test
-	void fixedUserIsAvailable() {
-		assertThat(currentUserProvider.currentUser()).isNotNull();
+	void testProfileHasNoFakeUser() {
+		assertThat(currentUserProviders).containsOnlyKeys("authenticatedCurrentUserProvider");
 	}
 
 	@Test

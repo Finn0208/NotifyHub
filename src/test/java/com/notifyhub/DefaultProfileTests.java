@@ -2,43 +2,28 @@ package com.notifyhub;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
-
 import com.notifyhub.common.CurrentUserProvider;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
-import org.springframework.core.type.filter.AssignableTypeFilter;
-import org.springframework.mock.env.MockEnvironment;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
 
 /**
- * 會員模組完成前，沒有 dev 或 test profile 就沒有 CurrentUserProvider，應用程式無法啟動，
- * 因此只檢查元件掃描的結果。
+ * 沒有任何 profile 時，只要提供資料庫與金鑰就能啟動，且沒有假使用者。
  */
+@SpringBootTest(properties = "notifyhub.dispatch.enabled=false")
+@Import(TestDatabaseConfiguration.class)
 class DefaultProfileTests {
 
-	private static final String FAKE_PROVIDER = "com.notifyhub.common.FixedCurrentUserProvider";
+	@Autowired
+	private ApplicationContext context;
 
 	@Test
-	void fakeUserIsNotLoadedWithoutDevOrTestProfile() {
-		assertThat(scanCurrentUserProviders()).isEmpty();
-		assertThat(scanCurrentUserProviders("prod")).isEmpty();
-	}
-
-	@Test
-	void fakeUserIsLoadedInDevAndTestProfiles() {
-		assertThat(scanCurrentUserProviders("dev")).containsExactly(FAKE_PROVIDER);
-		assertThat(scanCurrentUserProviders("test")).containsExactly(FAKE_PROVIDER);
-	}
-
-	private static List<String> scanCurrentUserProviders(String... profiles) {
-		MockEnvironment environment = new MockEnvironment();
-		environment.setActiveProfiles(profiles);
-		var scanner = new ClassPathScanningCandidateComponentProvider(false, environment);
-		scanner.addIncludeFilter(new AssignableTypeFilter(CurrentUserProvider.class));
-		return scanner.findCandidateComponents("com.notifyhub")
-			.stream()
-			.map(definition -> definition.getBeanClassName())
-			.toList();
+	void startsWithoutProfileAndUsesAuthenticatedMember() {
+		assertThat(context.getEnvironment().getActiveProfiles()).isEmpty();
+		assertThat(context.getBeansOfType(CurrentUserProvider.class))
+			.containsOnlyKeys("authenticatedCurrentUserProvider");
 	}
 
 }
