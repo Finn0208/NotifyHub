@@ -164,11 +164,14 @@ CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
 1. 短交易：領取到期訊息，每批最多 50 則，鎖定 2 分鐘；階段 5 起另為每則新增一筆 `STARTED` 的嘗試紀錄。
 
    ```sql
+   SELECT TOP (:limit) id
+   FROM messages WITH (UPDLOCK, READPAST, ROWLOCK, INDEX(idx_messages_due))
+   WHERE status IN ('PENDING', 'RETRY_WAIT') AND next_attempt_at <= :now AND attempt_count >= 0
+   ORDER BY next_attempt_at, id;
+
+   -- :ids 為上一句選出的訊息；沒有到期的訊息就不執行
    WITH due AS (
-       SELECT TOP (:limit) *
-       FROM messages WITH (UPDLOCK, READPAST, ROWLOCK, INDEX(idx_messages_due))
-       WHERE status IN ('PENDING', 'RETRY_WAIT') AND next_attempt_at <= :now
-       ORDER BY next_attempt_at, id
+       SELECT * FROM messages WITH (FORCESEEK) WHERE id IN (:ids)
    )
    UPDATE due
    SET status = 'PROCESSING', attempt_count = attempt_count + 1,
@@ -178,6 +181,9 @@ CREATE INDEX idx_quota_tx_message ON quota_transactions (message_id);
 
    `READPAST` 會跳過其他 worker 已鎖定的資料列，`UPDLOCK` 避免兩個 worker 選到同一列。
    `INDEX` 提示不可省略：少了它，SQL Server 可能掃描整張表再排序，把所有待發訊息都鎖住，其他 worker 就領不到訊息。
+   兩句在同一個交易內執行，不可合併成單一 `UPDATE`：SQL Server 有時會在 `TOP` 之前排序或暫存，把所有到期的訊息都鎖住，其他 worker 就領不到。
+   `attempt_count >= 0` 看似多餘，但不可刪除：這個欄位不在 `idx_messages_due` 內，會讓查詢連同主鍵列一起鎖定。少了它，取消與領取同時發生時會死結。
+   更新時的 `FORCESEEK` 不可省略：資料表小時，SQL Server 可能改為掃描叢集索引，去等待其他交易鎖住的列而造成死結。提示要放在 CTE 內，直接寫在 `UPDATE` 的目標資料表會被 SQL Server 拒絕。
    `:now` 與 `:lockedUntil` 都來自應用程式的 `Clock`；`next_attempt_at`、`locked_until`、`created_at` 與嘗試紀錄的時間也由它寫入，不可混用資料庫時間，否則兩邊時鐘有誤差時會提早或延後領取。`status` 條件維持常值。
 
 2. 交易外：呼叫供應商。單次逾時設 5 秒，並控制每批數量與平行度，使整批能在 2 分鐘內完成。

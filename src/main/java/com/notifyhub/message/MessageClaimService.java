@@ -40,7 +40,11 @@ public class MessageClaimService {
 	@Transactional
 	public List<ClaimedMessage> claimDue(int limit, Duration lockDuration) {
 		Instant now = clock.instant();
-		List<ClaimedMessage> claimed = messages.claimDue(limit, now, now.plus(lockDuration))
+		List<Long> ids = messages.lockDue(limit, now);
+		if (ids.isEmpty()) {
+			return List.of();
+		}
+		List<ClaimedMessage> claimed = messages.claim(ids, now.plus(lockDuration))
 			.stream()
 			.map(ClaimedMessage::from)
 			.toList();

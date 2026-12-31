@@ -45,21 +45,32 @@ interface MessageRepository extends Repository<Message, Long> {
 	long sumSegmentsByBatch(long batchId, long organizationId);
 
 	/**
-	 * 領取到期的訊息。鎖定提示不可省略，status 也須維持常值，理由見 docs/database.md 的「發送佇列」。
+	 * 選出並鎖定到期的訊息，須在同一個交易內接著呼叫 {@link #claim}。不可合併成單一 UPDATE：SQL Server 有時會在
+	 * TOP 之前排序或暫存，把所有到期的訊息都鎖住，其他 worker 就領不到。
+	 * attempt_count >= 0 看似多餘，但不可刪除：這個欄位不在索引內，會讓查詢連同主鍵列一起鎖定；少了它，
+	 * 取消與領取同時發生時會死結。鎖定提示不可省略，status 也須維持常值，理由見 docs/database.md 的「發送佇列」。
+	 */
+	@Query(nativeQuery = true, value = """
+			SELECT TOP (:limit) id
+			FROM messages WITH (UPDLOCK, READPAST, ROWLOCK, INDEX(idx_messages_due))
+			WHERE status IN ('PENDING', 'RETRY_WAIT') AND next_attempt_at <= :now AND attempt_count >= 0
+			ORDER BY next_attempt_at, id
+			""")
+	List<Long> lockDue(int limit, Instant now);
+
+	/**
+	 * 領取已由 {@link #lockDue} 鎖定的訊息。FORCESEEK 不可省略，且須放在 CTE 內，理由與 {@link #leaseReceipts} 相同。
 	 */
 	@Query(nativeQuery = true, value = """
 			WITH due AS (
-			    SELECT TOP (:limit) *
-			    FROM messages WITH (UPDLOCK, READPAST, ROWLOCK, INDEX(idx_messages_due))
-			    WHERE status IN ('PENDING', 'RETRY_WAIT') AND next_attempt_at <= :now
-			    ORDER BY next_attempt_at, id
+			    SELECT * FROM messages WITH (FORCESEEK) WHERE id IN (:ids)
 			)
 			UPDATE due
 			SET status = 'PROCESSING', attempt_count = attempt_count + 1,
 			    claim_token = NEWID(), locked_until = :lockedUntil
 			OUTPUT inserted.*
 			""")
-	List<Message> claimDue(int limit, Instant now, Instant lockedUntil);
+	List<Message> claim(Collection<Long> ids, Instant lockedUntil);
 
 	@Modifying
 	@Query("""
