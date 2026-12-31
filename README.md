@@ -10,6 +10,8 @@
 
 **技術**：Java 25、Spring Boot 4.2、Spring Security（JWT）、Spring Data JPA、SQL Server 2022、Flyway、Testcontainers、GitHub Actions
 
+**開發方式**：開發時使用 Claude Code 協助撰寫程式、測試與文件。
+
 **目錄**：[功能](#功能) · [架構](#架構) · [技術重點](#技術重點) · [操作示範](#操作示範) · [本機啟動](#本機啟動) · [測試](#測試) · [範圍與限制](#範圍與限制) · [文件](#文件)
 
 ## 功能
