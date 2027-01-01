@@ -23,6 +23,7 @@ const pageOf = (items, totalItems = items.length) =>
 describe('模板管理', () => {
   let wrapper
   let router
+  let auth
   let endpoints
   let fetchMock
 
@@ -43,7 +44,7 @@ describe('模板管理', () => {
   })
 
   async function open(path = '/templates', stubs) {
-    ;({ wrapper, router } = await openApp(path, 'token-1', stubs))
+    ;({ wrapper, router, auth } = await openApp(path, 'token-1', stubs))
   }
 
   const path = () => router.currentRoute.value.fullPath
@@ -295,8 +296,8 @@ describe('模板管理', () => {
       await click('重新載入')
       expect(field('name').value).toBe('別人的名稱')
       expect(field('content').value).toBe('別人的內容')
-      expect(field('draftName').value).toBe('我的名稱')
-      expect(field('draftContent').value).toBe('我的內容')
+      expect(field('draftName1').value).toBe('我的名稱')
+      expect(field('draftContent1').value).toBe('我的內容')
       expect(calls(LIST)).toHaveLength(2)
 
       await fill({ content: '合併後的內容' })
@@ -318,8 +319,21 @@ describe('模板管理', () => {
       expect(saveButton().disabled).toBe(true)
       endpoints['GET /templates/7'] = loaded
       await click('重新載入')
-      expect(field('draftContent').value).toBe('我的內容')
+      expect(field('draftContent1').value).toBe('我的內容')
       expect(saveButton().disabled).toBe(false)
+    })
+
+    it('連續兩次 VERSION_CONFLICT 時，兩次的輸入都保留', async () => {
+      await saveAndFail('VERSION_CONFLICT')
+      await click('重新載入')
+      await fill({ name: '第二次名稱', content: '第二次內容' })
+      await submit()
+      await click('重新載入')
+      expect(field('draftName1').value).toBe('我的名稱')
+      expect(field('draftContent1').value).toBe('我的內容')
+      expect(field('draftName2').value).toBe('第二次名稱')
+      expect(field('draftContent2').value).toBe('第二次內容')
+      expect(field('name').value).toBe('驗證碼')
     })
 
     const ARCHIVED_NOTICE = '模板已封存，不可修改'
@@ -345,6 +359,16 @@ describe('模板管理', () => {
       expectArchived()
       await submit()
       expect(calls('PUT /templates/7')).toHaveLength(1)
+    })
+
+    it('開啟修改時才發現已封存，也更新列表', async () => {
+      await open()
+      endpoints['GET /templates/7'] = jsonResponse(200, template({ status: 'ARCHIVED' }))
+      endpoints[LIST] = pageOf([template({ status: 'ARCHIVED' })])
+      await click('修改')
+      expect(pageText()).toContain(ARCHIVED_NOTICE)
+      expect(calls(LIST)).toHaveLength(2)
+      expect(rowButtons()).toEqual(['預覽'])
     })
 
     it('VERSION_CONFLICT 重新載入後才發現已封存', async () => {
@@ -479,6 +503,22 @@ describe('模板管理', () => {
       await settle()
       expect(calls('POST /templates/7/archive')).toHaveLength(1)
       expect(calls(LIST)).toHaveLength(2)
+    })
+
+    it.each([
+      ['回到上一頁', () => router.back()],
+      ['登出', () => auth.logout()],
+    ])('%s時關閉封存的確認視窗', async (name, leave) => {
+      await open('/quota')
+      await router.push('/templates')
+      await settle()
+      await click('封存')
+      expect(document.querySelector('.p-confirmdialog')).not.toBeNull()
+      leave()
+      await vi.waitFor(() => expect(router.currentRoute.value.name).not.toBe('templates'))
+      await settle()
+      expect(document.querySelector('.p-confirmdialog')).toBeNull()
+      expect(calls('POST /templates/7/archive')).toHaveLength(0)
     })
 
     it.each(['INVALID_STATE', 'VERSION_CONFLICT'])('%s 時顯示錯誤並更新列表', async (code) => {

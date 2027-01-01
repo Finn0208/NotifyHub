@@ -3,15 +3,31 @@ import LoginView from '@/views/LoginView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import RegisterView from '@/views/RegisterView.vue'
 
-/** 登入後的畫面。沒有 roles 代表三種角色都能進入；有 icon 的會出現在選單，順序相同。 */
+/** 登入後的畫面。沒有 roles 代表三種角色都能進入；有 icon 的會出現在選單，順序相同；
+ * 不在選單的畫面以 menu 指定要標示的選單項目。 */
 export const appRoutes = [
   page('/', 'overview', { title: '總覽', icon: 'pi pi-home' }),
-  page('/send', 'send', { title: '單筆發送', icon: 'pi pi-send', roles: SENDERS }),
+  page(
+    '/send',
+    'send',
+    { title: '單筆發送', icon: 'pi pi-send', roles: SENDERS },
+    () => import('@/views/messages/SendView.vue'),
+  ),
   page('/batches/new', 'batch-new', { title: '批次發送', icon: 'pi pi-users', roles: SENDERS }),
   page('/batches', 'batches', { title: '批次紀錄', icon: 'pi pi-list' }),
   page('/batches/:id(\\d+)', 'batch-detail', { title: '批次詳情' }),
-  page('/messages', 'messages', { title: '訊息紀錄', icon: 'pi pi-envelope' }),
-  page('/messages/:id(\\d+)', 'message-detail', { title: '訊息詳情' }),
+  page(
+    '/messages',
+    'messages',
+    { title: '訊息紀錄', icon: 'pi pi-envelope' },
+    () => import('@/views/messages/MessagesView.vue'),
+  ),
+  page(
+    '/messages/:id(\\d+)',
+    'message-detail',
+    { title: '訊息詳情', menu: '/messages' },
+    () => import('@/views/messages/MessageDetailView.vue'),
+  ),
   page(
     '/templates',
     'templates',
