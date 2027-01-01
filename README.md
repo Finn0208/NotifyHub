@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/Finn0208/NotifyHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Finn0208/NotifyHub/actions/workflows/ci.yml)
 
-企業簡訊/通知發送平台的後端。企業以模板發送單筆或批次簡訊，系統在背景發送、失敗時自動重試，並追蹤每一則的狀態與花費。
+企業簡訊/通知發送平台。企業以模板發送單筆或批次簡訊，系統在背景發送、失敗時自動重試，並追蹤每一則的狀態與花費。
 
 這個專案的重點是**可靠的背景發送**（併發領取、重試、當機復原）與**正確的額度計算**（不超扣、不漏退）。
 
-> 簡訊供應商是 mock 實作，**不會發送真實簡訊**。目前只有後端 API，以 Swagger UI 操作。
+> 簡訊供應商是 mock 實作，**不會發送真實簡訊**。管理後台開發中，目前可以註冊、登入與修改密碼，其他功能以 Swagger UI 操作。
 
-**技術**：Java 25、Spring Boot 4.2、Spring Security（JWT）、Spring Data JPA、SQL Server 2022、Flyway、Testcontainers、GitHub Actions
+**技術**：Java 25、Spring Boot 4.2、Spring Security（JWT）、Spring Data JPA、SQL Server 2022、Flyway、Testcontainers、GitHub Actions；前端為 Vue 3、PrimeVue、Vite、Vitest
 
 **開發方式**：開發時使用 Claude Code 協助撰寫程式、測試與文件。
 
@@ -192,7 +192,7 @@ mock 依號碼末四碼決定結果：
 
 ## 本機啟動
 
-需要 JDK 25 與執行中的 Docker Desktop。以下為 PowerShell，Bash 請改用 `cp` 與 `./mvnw`。
+需要 JDK 25 與執行中的 Docker Desktop；管理後台另外需要 Node.js 24。以下為 PowerShell，Bash 請改用 `cp` 與 `./mvnw`。
 
 1. 建立 `.env`，並填入自訂的 `MSSQL_SA_PASSWORD`（規則寫在檔案內）與 `NOTIFYHUB_JWT_SECRET`：
 
@@ -223,11 +223,21 @@ mock 依號碼末四碼決定結果：
 
 4. 開啟 Swagger UI：<http://localhost:8080/swagger-ui/index.html>
 
+5. 啟動管理後台。後端保持執行，另外開一個 PowerShell：
+
+   ```powershell
+   cd frontend
+   npm.cmd ci
+   npm.cmd run dev
+   ```
+
+   開啟 <http://localhost:5173>，在登入頁按「註冊企業」建立企業與第一位 `ADMIN`。
+
 SQL Server 的密碼只在第一次啟動時設定，之後若要更換，須重建本機資料庫。
 
 ### 註冊與登入
 
-repo 沒有預設帳號，請在 Swagger UI 自行建立：
+repo 沒有預設帳號，可在管理後台註冊，或以 Swagger UI 建立：
 
 1. 執行 `POST /api/v1/auth/register`，建立企業與第一位 `ADMIN`。密碼至少 12 個字元。
 2. 執行 `POST /api/v1/auth/login`，複製回應的 `accessToken`。
@@ -266,9 +276,17 @@ docker compose up -d
 .\mvnw.cmd verify
 ```
 
-測試以 Testcontainers 啟動自己的 SQL Server，不需要 `.env` 或 compose，但 Docker Desktop 必須正在執行。
+前端的檢查與測試在 `frontend/` 執行，不需要 Docker 或後端：
 
-目前共 443 個測試，每個 PR 都由 GitHub Actions 執行：
+```powershell
+npm.cmd run check
+npm.cmd run test:unit -- --run
+npm.cmd run build
+```
+
+後端測試以 Testcontainers 啟動自己的 SQL Server，不需要 `.env` 或 compose，但 Docker Desktop 必須正在執行。
+
+後端目前共 443 個測試。每個 PR 都由 GitHub Actions 執行前後端的檢查，後端測試涵蓋：
 
 - **併發**：多個執行緒同時領取、取消、預扣或註冊，確認每則只處理一次，額度不會變成負數
 - **時間**：以可控制的 `Clock` 測試重試、預約與登入鎖定，不用 `sleep` 等待
@@ -278,7 +296,7 @@ docker compose up -d
 ## 範圍與限制
 
 - 沒有串接真實電信商。要串接時，實作 [`SmsProvider`](src/main/java/com/notifyhub/provider/SmsProvider.java) 的 `send` 與 `queryStatus`，並確認對方是否支援以訊息 ID 去重；不支援時，逾時重試可能造成重複簡訊。
-- 沒有前端畫面與線上金流，額度由管理員手動加值。
+- 沒有線上金流，額度由管理員手動加值。
 - 登入沒有 refresh token、email 驗證與 IP 限制，正式對外開放前須補上後兩項。
 
 ## 文件
@@ -286,4 +304,5 @@ docker compose up -d
 - [需求規格](docs/requirements.md)
 - [資料表設計](docs/database.md)
 - [API 清單](docs/api.md)
+- [前端規格](docs/frontend.md)
 - [分段開發計畫](docs/plan.md)

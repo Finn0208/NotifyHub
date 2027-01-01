@@ -36,6 +36,18 @@ docker compose up -d                                              # 啟動 SQL S
 
 Testcontainers 也需要 Docker Desktop 正在執行。
 
+前端指令在 `frontend/` 執行，需要 Node.js 24：
+
+```powershell
+npm.cmd ci                                # 依 package-lock.json 安裝
+npm.cmd run dev                           # 啟動開發伺服器，/api 轉送到 localhost:8080
+npm.cmd run test:unit -- --run            # 執行測試一次；最後加上檔名可只執行單一檔案
+npm.cmd run lint                          # 檢查並自動修正
+npm.cmd run format                        # 以 Prettier 排版
+npm.cmd run check                         # 提交前：oxlint、ESLint 與排版，只檢查不修改
+npm.cmd run build                         # 提交前：建置
+```
+
 ## 日誌
 
 SLF4J 與 Spring Boot 預設的 Logback，全部設定在 `application.properties`，沒有 `logback-spring.xml`。輸出到主控台與 `logs/notifyhub.log`（相對於工作目錄，測試也寫入同一個檔案）。`com.notifyhub` 為 DEBUG，其餘為 INFO。
