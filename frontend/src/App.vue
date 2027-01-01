@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
+import ConfirmDialog from 'primevue/confirmdialog'
 import Message from 'primevue/message'
 import Toast from 'primevue/toast'
 import { useAuthStore } from '@/stores/auth'
@@ -22,13 +23,23 @@ async function retry() {
     retrying.value = false
   }
 }
+
+async function logout() {
+  auth.logout()
+  // 還沒進入任何畫面時 session.js 不會轉頁，因此在這裡前往登入頁
+  await router.replace({ name: 'login' })
+}
 </script>
 
 <template>
   <Toast />
+  <ConfirmDialog :style="{ width: '28rem' }" />
   <main v-if="auth.loadFailure" class="status">
     <Message severity="error" :closable="false">{{ errorMessage(auth.loadFailure.error) }}</Message>
-    <Button label="重試" icon="pi pi-refresh" :loading="retrying" @click="retry" />
+    <div class="buttons">
+      <Button label="重試" icon="pi pi-refresh" :loading="retrying" @click="retry" />
+      <Button label="登出" icon="pi pi-sign-out" severity="secondary" outlined @click="logout" />
+    </div>
   </main>
   <RouterView v-else-if="ready" />
   <main v-else class="status">載入中…</main>
@@ -42,5 +53,10 @@ async function retry() {
   justify-content: center;
   gap: 1rem;
   min-height: 100vh;
+}
+
+.buttons {
+  display: flex;
+  gap: 0.75rem;
 }
 </style>

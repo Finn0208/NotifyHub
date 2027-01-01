@@ -1,14 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
-import { createMemoryHistory } from 'vue-router'
-import App from '@/App.vue'
 import { request } from '@/api/client'
-import { createAppRouter } from '@/router'
-import { connectSession } from '@/session'
-import { useAuthStore } from '@/stores/auth'
+import { openApp, settle } from '@/testing/app'
 import { callsTo, jsonResponse, me, problem, stubApi, tokenOf } from '@/testing/helpers'
 
 const TOKEN_KEY = 'notifyhub.token'
@@ -30,25 +22,7 @@ describe('登入流程', () => {
   })
 
   async function open(path, token) {
-    if (token) sessionStorage.setItem(TOKEN_KEY, token)
-    const pinia = createPinia()
-    auth = useAuthStore(pinia)
-    const history = createMemoryHistory()
-    history.replace(path)
-    router = createAppRouter(auth, history)
-    connectSession(router, auth)
-    wrapper = mount(App, {
-      attachTo: document.body,
-      global: { plugins: [pinia, PrimeVue, ToastService, router] },
-    })
-    await settle()
-  }
-
-  // 版面是延後載入的，第一次需要多等一下
-  async function settle() {
-    await flushPromises()
-    await vi.dynamicImportSettled()
-    await flushPromises()
+    ;({ wrapper, auth, router } = await openApp(path, token))
   }
 
   const path = () => router.currentRoute.value.fullPath
@@ -151,6 +125,62 @@ describe('登入流程', () => {
       await settle()
       expect(path()).toBe('/quota')
       expect(wrapper.text()).toContain('測試企業')
+    })
+
+    const click = (label) =>
+      wrapper
+        .findAll('button')
+        .find((button) => button.text() === label)
+        .trigger('click')
+
+    it('讀取失敗時可以登出，回到登入頁且不保留原路徑', async () => {
+      stubApi({})
+      await open('/quota', 'token-1')
+      await click('登出')
+      await settle()
+      expect(path()).toBe('/login')
+      expect(field('email')).not.toBeNull()
+      expect(wrapper.text()).not.toContain('載入中')
+      expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull()
+    })
+
+    it('登出後舊的讀取才失敗時，仍留在登入頁', async () => {
+      let failOld
+      const endpoints = {}
+      stubApi(endpoints)
+      await open('/quota', 'token-1')
+      endpoints['GET /me'] = () => new Promise((resolve, reject) => (failOld = reject))
+      await click('重試')
+      await settle()
+      await click('登出')
+      await settle()
+      failOld(new TypeError('Failed to fetch'))
+      await settle()
+      expect(path()).toBe('/login')
+    })
+
+    it('重試沒有回應時也能登出，舊的失敗不影響重新登入', async () => {
+      const endpoints = {}
+      stubApi(endpoints)
+      await open('/quota', 'token-1')
+      let failOld
+      endpoints['GET /me'] = () => new Promise((resolve, reject) => (failOld = reject))
+      await click('重試')
+      await settle()
+      await click('登出')
+      await settle()
+      expect(path()).toBe('/login')
+
+      endpoints['POST /auth/login'] = jsonResponse(200, { accessToken: 'token-2' })
+      endpoints['GET /me'] = jsonResponse(200, me())
+      fill({ email: 'admin@example.com', password: 'test password 1' })
+      await submit()
+      expect(path()).toBe('/')
+      failOld(new TypeError('Failed to fetch'))
+      await settle()
+      expect(path()).toBe('/')
+      expect(wrapper.text()).toContain('測試企業')
+      expect(wrapper.text()).not.toContain('無法連線')
     })
   })
 

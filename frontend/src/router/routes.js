@@ -1,9 +1,7 @@
-import { ADMIN, OPERATOR } from '@/utils/roles'
+import { ADMIN, SENDERS } from '@/utils/roles'
 import LoginView from '@/views/LoginView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import RegisterView from '@/views/RegisterView.vue'
-
-const SENDERS = [ADMIN, OPERATOR]
 
 /** 登入後的畫面。沒有 roles 代表三種角色都能進入；有 icon 的會出現在選單，順序相同。 */
 export const appRoutes = [
@@ -14,15 +12,20 @@ export const appRoutes = [
   page('/batches/:id(\\d+)', 'batch-detail', { title: '批次詳情' }),
   page('/messages', 'messages', { title: '訊息紀錄', icon: 'pi pi-envelope' }),
   page('/messages/:id(\\d+)', 'message-detail', { title: '訊息詳情' }),
-  page('/templates', 'templates', { title: '模板管理', icon: 'pi pi-file-edit' }),
+  page(
+    '/templates',
+    'templates',
+    { title: '模板管理', icon: 'pi pi-file-edit' },
+    () => import('@/views/templates/TemplatesView.vue'),
+  ),
   page('/quota', 'quota', { title: '額度', icon: 'pi pi-wallet' }),
   page('/reports', 'reports', { title: '報表', icon: 'pi pi-chart-bar' }),
   page('/members', 'members', { title: '會員管理', icon: 'pi pi-id-card', roles: [ADMIN] }),
 ]
 
-function page(path, name, meta) {
-  // 各階段實作後再換成自己的畫面
-  return { path, name, meta, component: PlaceholderView }
+/** 還沒實作的畫面先使用 PlaceholderView。 */
+function page(path, name, meta, component = PlaceholderView) {
+  return { path, name, meta, component }
 }
 
 export const routes = [
