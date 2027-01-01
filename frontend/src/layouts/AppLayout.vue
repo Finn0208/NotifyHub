@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { RouterLink, RouterView } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import ChangePasswordDialog from '@/components/ChangePasswordDialog.vue'
@@ -9,6 +9,7 @@ import { ROLE_LABELS } from '@/utils/roles'
 import { menuFor } from './menu'
 
 const auth = useAuthStore()
+const route = useRoute()
 const menu = computed(() => menuFor(auth.role))
 
 const userMenu = ref(null)
@@ -35,6 +36,7 @@ const userMenuItems = [
           :key="item.path"
           :to="item.path"
           class="link"
+          :class="{ active: route.meta.menu === item.path }"
           exact-active-class="active"
         >
           <i :class="item.icon" aria-hidden="true" />

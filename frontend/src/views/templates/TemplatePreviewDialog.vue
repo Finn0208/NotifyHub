@@ -6,9 +6,8 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import { getTemplate, previewTemplate } from '@/api/templates'
 import FormField from '@/components/FormField.vue'
+import PreviewResult from '@/components/PreviewResult.vue'
 import { errorMessage, toFormErrors } from '@/utils/errors'
-
-const ENCODINGS = { GSM7: 'GSM-7', UCS2: 'UCS-2' }
 
 const props = defineProps({
   id: { type: Number, required: true },
@@ -114,23 +113,7 @@ async function submit() {
         />
       </FormField>
       <Button type="submit" label="預覽" icon="pi pi-eye" :loading="submitting" />
-      <section v-if="result" aria-label="預覽結果">
-        <p class="text box result">{{ result.content }}</p>
-        <dl class="numbers">
-          <div>
-            <dt>編碼</dt>
-            <dd>{{ ENCODINGS[result.encoding] ?? result.encoding }}</dd>
-          </div>
-          <div>
-            <dt>字數</dt>
-            <dd>{{ result.length }}</dd>
-          </div>
-          <div>
-            <dt>計費則數</dt>
-            <dd>{{ result.segments }}</dd>
-          </div>
-        </dl>
-      </section>
+      <PreviewResult v-if="result" :result="result" />
     </form>
   </Dialog>
 </template>
@@ -152,25 +135,5 @@ async function submit() {
   padding: 0.75rem;
   border-radius: 0.5rem;
   background: var(--p-surface-100);
-}
-
-.result {
-  background: var(--p-primary-50);
-}
-
-.numbers {
-  display: flex;
-  gap: 2rem;
-  margin: 1rem 0 0;
-}
-
-dt {
-  color: var(--p-text-muted-color);
-  font-size: 0.875rem;
-}
-
-dd {
-  margin: 0;
-  font-size: 1.25rem;
 }
 </style>

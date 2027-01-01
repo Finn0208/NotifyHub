@@ -30,15 +30,17 @@ export function configureClient(newHandlers) {
 /**
  * @param {object} [options]
  * @param {object} [options.body] 以 JSON 送出
+ * @param {string} [options.idempotencyKey] 以相同的 key 重送時，後端不會重複建立
  * @param {boolean} [options.auth] 是否帶 token。登入與註冊不可帶，否則失效的 token 會先被後端拒絕
  * @param {boolean} [options.notifyForbidden] 讀取 /me 時設為 false，避免 FORBIDDEN 又觸發讀取 /me
  */
 export async function request(method, path, options = {}) {
-  const { body, auth = true, notifyForbidden = true } = options
+  const { body, idempotencyKey, auth = true, notifyForbidden = true } = options
   const token = auth ? handlers.getToken() : null
   const headers = { Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
   let response
   let text
