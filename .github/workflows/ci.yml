@@ -21,3 +21,22 @@ jobs:
           cache: maven
       # Testcontainers 使用 runner 內建的 Docker 啟動 SQL Server
       - run: ./mvnw --batch-mode --no-transfer-progress verify
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # create-vue 的 lint 會自動修改檔案，因此 CI 使用只檢查的 check
+      - run: npm run check
+      - run: npm run test:unit -- --run
+      - run: npm run build
