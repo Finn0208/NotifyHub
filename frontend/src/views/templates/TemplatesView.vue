@@ -8,9 +8,9 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import { activateTemplate, archiveTemplate, listTemplates } from '@/api/templates'
+import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage } from '@/utils/errors'
 import { SENDERS } from '@/utils/roles'
@@ -30,7 +30,7 @@ const STATUS_OPTIONS = [
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
-const confirm = useConfirm()
+const confirm = useConfirmDialog()
 const toast = useToast()
 
 const canEdit = computed(() => SENDERS.includes(auth.role))
@@ -132,13 +132,11 @@ function activate(template) {
 }
 
 function confirmArchive(template) {
-  confirm.require({
+  confirm.open({
     header: '封存模板',
     message: `確定要封存「${template.name}」？封存後無法復原，也不能再用於發送。名稱仍會被占用，若要重複使用這個名稱，請先改名再封存。`,
-    icon: 'pi pi-exclamation-triangle',
-    defaultFocus: 'reject',
-    acceptProps: { label: '封存', severity: 'danger' },
-    rejectProps: { label: '取消', severity: 'secondary', outlined: true },
+    acceptLabel: '封存',
+    rejectLabel: '取消',
     accept: () => changeStatus(template, archiveTemplate, '模板已封存'),
   })
 }

@@ -5,9 +5,9 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Textarea from 'primevue/textarea'
-import { useConfirm } from 'primevue/useconfirm'
 import { createTemplate, getTemplate, updateTemplate } from '@/api/templates'
 import FormField from '@/components/FormField.vue'
+import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage, toFormErrors } from '@/utils/errors'
 import { SENDERS } from '@/utils/roles'
@@ -23,20 +23,19 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved', 'outdated'])
 
 const auth = useAuthStore()
-const confirm = useConfirm()
+const confirm = useConfirmDialog()
 
 const form = reactive({ name: '', content: '' })
 /** 後端目前的內容，用來判斷是否有未儲存的修改，以及儲存時要帶的 version。 */
 const saved = ref(props.id === null ? { name: '', content: '' } : null)
-/** 版本衝突並重新載入後，保留使用者原本輸入的內容供複製。 */
-const draft = ref(null)
+/** 每次版本衝突並重新載入後，保留使用者當時輸入的內容供複製，舊的在前。 */
+const drafts = ref([])
 const errors = ref({ fields: {}, form: null })
 const loading = ref(false)
 const loadError = ref(null)
 const submitting = ref(false)
 const conflict = ref(false)
 const archived = ref(false)
-let confirming = false
 
 const canEdit = computed(() => SENDERS.includes(auth.role))
 const readonly = computed(() => archived.value || !canEdit.value)
@@ -55,14 +54,14 @@ async function load() {
   loadError.value = null
   try {
     const latest = await getTemplate(props.id)
-    if (conflict.value) emit('outdated')
+    if (conflict.value || latest.status === ARCHIVED) emit('outdated')
     if (latest.status === ARCHIVED) {
       archived.value = true
       // 已有輸入時留在原本的欄位供複製
       if (!saved.value) Object.assign(form, { name: latest.name, content: latest.content })
       saved.value ??= latest
     } else {
-      if (dirty.value) draft.value = sameContent(form, latest) ? null : { ...form }
+      if (dirty.value) keepDraft(latest)
       saved.value = latest
       Object.assign(form, { name: latest.name, content: latest.content })
     }
@@ -73,6 +72,12 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+/** 與最新內容或已保留的內容相同時，不需要再保留一份。 */
+function keepDraft(latest) {
+  if ([latest, ...drafts.value].some((kept) => sameContent(form, kept))) return
+  drafts.value.push({ ...form })
 }
 
 async function submit() {
@@ -106,26 +111,17 @@ function handleSaveError(error) {
 
 function requestClose() {
   // 確認視窗開啟時按 Esc，這個對話框也會收到
-  if (submitting.value || confirming) return
-  if (!dirty.value && !draft.value) {
+  if (submitting.value || confirm.isOpen()) return
+  if (!dirty.value && drafts.value.length === 0) {
     emit('close')
     return
   }
-  confirming = true
-  const done = () => (confirming = false)
-  confirm.require({
+  confirm.open({
     header: '放棄未儲存的內容',
     message: '輸入的內容尚未儲存，關閉後無法復原。確定要關閉？',
-    icon: 'pi pi-exclamation-triangle',
-    defaultFocus: 'reject',
-    acceptProps: { label: '放棄並關閉', severity: 'danger' },
-    rejectProps: { label: '繼續編輯', severity: 'secondary', outlined: true },
-    accept: () => {
-      done()
-      emit('close')
-    },
-    reject: done,
-    onHide: done,
+    acceptLabel: '放棄並關閉',
+    rejectLabel: '繼續編輯',
+    accept: () => emit('close'),
   })
 }
 </script>
@@ -200,16 +196,23 @@ function requestClose() {
           />
         </FormField>
 
-        <section v-if="draft" class="draft" aria-label="您先前輸入的內容">
+        <section v-if="drafts.length > 0" class="draft" aria-label="您先前輸入的內容">
           <p class="notice">
             上方已換成最新內容。以下是您先前輸入、尚未儲存的內容，可複製需要的部分：
           </p>
-          <FormField id="draftName" label="先前輸入的名稱">
-            <InputText id="draftName" :model-value="draft.name" readonly />
-          </FormField>
-          <FormField id="draftContent" label="先前輸入的內容">
-            <Textarea id="draftContent" :model-value="draft.content" rows="4" readonly />
-          </FormField>
+          <template v-for="(draft, index) in drafts" :key="index">
+            <FormField :id="`draftName${index + 1}`" :label="`第 ${index + 1} 次輸入的名稱`">
+              <InputText :id="`draftName${index + 1}`" :model-value="draft.name" readonly />
+            </FormField>
+            <FormField :id="`draftContent${index + 1}`" :label="`第 ${index + 1} 次輸入的內容`">
+              <Textarea
+                :id="`draftContent${index + 1}`"
+                :model-value="draft.content"
+                rows="4"
+                readonly
+              />
+            </FormField>
+          </template>
         </section>
       </template>
 
