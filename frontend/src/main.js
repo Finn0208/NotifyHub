@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
+import ConfirmationService from 'primevue/confirmationservice'
 import ToastService from 'primevue/toastservice'
 import Aura from '@primeuix/themes/aura'
 import { zh_TW } from 'primelocale/js/zh_TW.js'
@@ -23,6 +24,7 @@ app.use(PrimeVue, {
   locale: zh_TW,
   theme: { preset: Aura, options: { darkModeSelector: false } },
 })
+app.use(ConfirmationService)
 app.use(ToastService)
 app.use(router)
 
