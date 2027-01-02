@@ -11,9 +11,7 @@ import { isUnknownOutcome } from '@/composables/useIdempotencyKey'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage, toFormErrors } from '@/utils/errors'
 import { ROLE_OPTIONS } from '@/utils/members'
-import { useMemberToast } from './useMemberToast'
-
-const UNKNOWN = '沒有收到回應，修改可能已儲存。列表已重新讀取，也可以再儲存一次，結果相同。'
+import { PREVIOUS_UNKNOWN, useMemberToast } from './useMemberToast'
 
 const props = defineProps({ id: { type: Number, required: true } })
 /** outdated：會員可能已改變，列表需要重新讀取。 */
@@ -29,6 +27,8 @@ const errors = ref({ fields: {}, form: null })
 const loading = ref(false)
 const loadError = ref(null)
 const submitting = ref(false)
+/** 沒有收到回應，修改可能已儲存。之後被拒絕也無法證明先前沒有儲存，因此直到成功前都保留提示。 */
+const uncertain = ref(false)
 let left = false
 onBeforeUnmount(() => (left = true))
 
@@ -69,12 +69,15 @@ async function submit() {
 
 function handleError(error) {
   const unknown = isUnknownOutcome(error)
+  if (unknown) uncertain.value = true
+  else errors.value = toFormErrors(error, Object.keys(form))
   if (left || error.code === 'FORBIDDEN') {
     if (unknown) notify('warn', '會員可能已更新', '沒有收到回應，請查看會員列表。')
-    else notify('error', '修改會員失敗', errorMessage(error))
+    else if (uncertain.value) {
+      notify('warn', '會員可能已更新', `${errorMessage(error)}${PREVIOUS_UNKNOWN}`)
+    } else notify('error', '修改會員失敗', errorMessage(error))
   }
   if (unknown || error.code === 'NOT_FOUND') emit('outdated')
-  errors.value = unknown ? { fields: {}, form: UNKNOWN } : toFormErrors(error, Object.keys(form))
 }
 </script>
 
@@ -102,6 +105,9 @@ function handleError(error) {
       </template>
       <p v-else-if="loading">載入中…</p>
       <template v-else>
+        <Message v-if="uncertain" severity="warn">
+          沒有收到回應，修改可能已儲存。列表已重新讀取，也可以再儲存一次，結果相同。
+        </Message>
         <Message v-if="errors.form" severity="error">{{ errors.form }}</Message>
         <p class="email">{{ email }}</p>
         <FormField id="name" label="姓名" :error="errors.fields.name">

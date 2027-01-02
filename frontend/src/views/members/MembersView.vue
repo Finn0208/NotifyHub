@@ -11,6 +11,7 @@ import { disableMember, enableMember, listMembers } from '@/api/members'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { isUnknownOutcome } from '@/composables/useIdempotencyKey'
 import { useAuthStore } from '@/stores/auth'
+import { useUnresolvedMembersStore } from '@/stores/unresolvedMembers'
 import { errorMessage } from '@/utils/errors'
 import { ACTIVE, MEMBER_STATUSES } from '@/utils/members'
 import { ROLE_LABELS } from '@/utils/roles'
@@ -32,6 +33,7 @@ const route = useRoute()
 const router = useRouter()
 const confirm = useConfirmDialog()
 const notify = useMemberToast()
+const unresolvedMembers = useUnresolvedMembersStore()
 
 // 篩選條件以網址為準，網址的頁碼從 1 開始
 const filter = ref(parseQuery(route.query))
@@ -43,8 +45,6 @@ const loadError = ref(null)
 const changing = ref(false)
 /** 開啟中的對話框：{ type: 'create' | 'edit' | 'password', member }。 */
 const dialog = ref(null)
-/** 見 CreateMemberDialog 的 unresolved。 */
-const unresolvedCreations = new Map()
 
 let latestRequest = 0
 
@@ -59,6 +59,9 @@ watch(
   },
   { immediate: true },
 )
+
+// 新增送出後離開又回到這個畫面，才得知會員已存在：保留篩選與頁碼，只重新讀取
+watch(() => unresolvedMembers.lateChange, load)
 
 /** 網址可能被手動修改，不合法的值改用預設值。 */
 function parseQuery({ status, page }) {
@@ -264,7 +267,6 @@ function onSaved() {
 
   <CreateMemberDialog
     v-if="dialog?.type === 'create'"
-    :unresolved="unresolvedCreations"
     @close="dialog = null"
     @created="onCreated"
     @found="onFound"
