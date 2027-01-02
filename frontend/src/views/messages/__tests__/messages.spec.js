@@ -119,6 +119,38 @@ describe('訊息紀錄', () => {
     expect(pageText()).toContain('沒有訊息')
   })
 
+  describe('批次篩選', () => {
+    const BY_BATCH = `${LIST}&batchId=301`
+
+    it('搜尋時保留，可以移除，清除時一起移除', async () => {
+      endpoints[BY_BATCH] = pageOf([message({ id: 9009 })])
+      await open('/messages?batchId=301')
+      expect(wrapper.find('tbody').text()).toContain('9009')
+      expect(wrapper.find('a[href="/batches/301"]').text()).toBe('批次 #301')
+      await search()
+      expect(fullPath()).toBe('/messages?batchId=301')
+      await click('顯示全部批次')
+      expect(fullPath()).toBe('/messages')
+      expect(wrapper.find('tbody').text()).toContain('9001')
+      await router.push('/messages?batchId=301')
+      await settle()
+      await click('清除')
+      expect(fullPath()).toBe('/messages')
+    })
+
+    it.each(['abc', '0', '-1', '1.5', '', '9999999999999999999', '1&batchId=2'])(
+      '不合法的 batchId「%s」忽略並從網址移除，保留其他條件',
+      async (value) => {
+        endpoints[`${LIST}&status=FAILED`] = pageOf([message({ id: 9008 })])
+        await open(`/messages?status=FAILED&batchId=${value}`)
+        expect(fullPath()).toBe('/messages?status=FAILED')
+        expect(lastUrl()).toBe('/messages?page=0&size=20&status=FAILED')
+        expect(wrapper.find('tbody').text()).toContain('9008')
+        expect(pageText()).not.toContain('顯示全部批次')
+      },
+    )
+  })
+
   describe('號碼篩選', () => {
     async function searchByPhone() {
       endpoints[BY_PHONE] = pageOf([message()])
