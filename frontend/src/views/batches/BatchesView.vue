@@ -93,24 +93,24 @@ async function load() {
     @page="router.push({ query: toQuery($event.page + 1) })"
   >
     <template #empty>{{ loading ? '載入中…' : '沒有批次' }}</template>
-    <Column header="編號" field="id" />
+    <Column header="編號" class="compact" field="id" />
     <Column header="名稱">
       <template #body="{ data }">
         <RouterLink :to="`/batches/${data.id}`" class="name">{{ data.name }}</RouterLink>
       </template>
     </Column>
-    <Column header="收件人數">
+    <Column header="收件人數" class="compact">
       <template #body="{ data }">{{ data.totalCount.toLocaleString('en-US') }}</template>
     </Column>
-    <Column header="預約時間">
+    <Column header="預約時間" class="compact">
       <template #body="{ data }">
         {{ data.scheduledAt ? formatDateTime(data.scheduledAt) : '—' }}
       </template>
     </Column>
-    <Column header="建立時間">
+    <Column header="建立時間" class="compact">
       <template #body="{ data }">{{ formatDateTime(data.createdAt) }}</template>
     </Column>
-    <Column header="取消時間">
+    <Column header="取消時間" class="compact">
       <template #body="{ data }">
         {{ data.cancelledAt ? formatDateTime(data.cancelledAt) : '—' }}
       </template>
@@ -123,6 +123,11 @@ async function load() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+/* 名稱很長時只有名稱換行，其他欄位不可被擠壓 */
+:deep(.compact) {
+  white-space: nowrap;
 }
 
 .name {

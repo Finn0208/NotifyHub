@@ -209,6 +209,14 @@ describe('登入流程', () => {
       expect(path()).toBe('/')
     })
 
+    it('不檢查密碼長度，由後端判斷', async () => {
+      const fetchMock = stubApi({ 'POST /auth/login': problem(401, 'INVALID_CREDENTIALS') })
+      await open('/login')
+      fill({ email: 'admin@example.com', password: 'x' })
+      await submit()
+      expect(callsTo(fetchMock, 'POST /auth/login')).toHaveLength(1)
+    })
+
     it('密碼錯誤時留在登入頁', async () => {
       stubApi({ 'POST /auth/login': problem(401, 'INVALID_CREDENTIALS') })
       await open('/login?redirect=/quota')
@@ -272,6 +280,9 @@ describe('登入流程', () => {
       const endpoints = { 'POST /auth/register': problem(409, 'DUPLICATE_EMAIL') }
       const fetchMock = stubApi(endpoints)
       await open('/register')
+      fill({ ...form, password: 'too short', confirmation: 'too short' })
+      await submit()
+      expect(fieldError('password')).toBe('密碼至少 12 個字元')
       fill({ ...form, confirmation: '不同的密碼' })
       await submit()
       expect(fieldError('confirmation')).toContain('不同')
@@ -415,6 +426,26 @@ describe('登入流程', () => {
       expect(path()).toBe('/quota')
       expect(auth.token).toBe('token-1')
       expect(callsTo(fetchMock, 'POST /auth/login')).toHaveLength(0)
+    })
+
+    it('新密碼先在前端檢查，目前密碼不檢查；後端的錯誤仍顯示', async () => {
+      const fetchMock = stubApi({
+        'GET /me': jsonResponse(200, me()),
+        'PUT /me/password': problem(400, 'VALIDATION_FAILED', [
+          { field: 'newPassword', message: '後端的說明' },
+        ]),
+      })
+      await openDialog()
+      fill({ currentPassword: 'old', newPassword: 'too short', confirmation: 'too short' })
+      await submit()
+      expect(fieldError('newPassword')).toBe('密碼至少 12 個字元')
+      expect(fieldError('currentPassword')).toBeUndefined()
+      expect(callsTo(fetchMock, 'PUT /me/password')).toHaveLength(0)
+
+      fill({ ...passwords, currentPassword: 'old' })
+      await submit()
+      expect(callsTo(fetchMock, 'PUT /me/password')).toHaveLength(1)
+      expect(fieldError('newPassword')).toBe('後端的說明')
     })
 
     it('token 已失效時回登入頁', async () => {

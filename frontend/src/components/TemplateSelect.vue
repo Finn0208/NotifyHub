@@ -35,6 +35,7 @@ const templateId = defineModel({ type: Number, default: null })
       filter
       :loading="source.templatesLoading"
       :disabled="disabled"
+      overlay-class="template-options"
       placeholder="選擇模板"
       empty-message="沒有啟用中的模板"
       empty-filter-message="沒有符合的模板"
@@ -68,5 +69,18 @@ const templateId = defineModel({ type: Number, default: null })
   flex-direction: column;
   align-items: flex-start;
   gap: 0.75rem;
+}
+</style>
+
+<!-- 選單顯示在 body，不受 scoped 樣式影響 -->
+<style>
+/* 與表單同寬，名稱很長時換行，不可超出畫面 */
+.template-options {
+  max-width: 40rem;
+}
+
+.template-options .p-select-option {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 </style>

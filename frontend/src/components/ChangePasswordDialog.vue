@@ -7,6 +7,7 @@ import { useToast } from 'primevue/usetoast'
 import PasswordField from './PasswordField.vue'
 import { useAuthStore } from '@/stores/auth'
 import { toFormErrors } from '@/utils/errors'
+import { newPasswordErrors, PASSWORD_HINT } from '@/utils/password'
 
 const visible = defineModel('visible', { type: Boolean, required: true })
 
@@ -28,11 +29,9 @@ function reset() {
 
 async function submit() {
   if (submitting.value) return
-  errors.value = { fields: {}, form: null }
-  if (newPassword.value !== confirmation.value) {
-    errors.value.fields = { confirmation: '兩次輸入的密碼不同' }
-    return
-  }
+  const invalid = newPasswordErrors('newPassword', newPassword.value, confirmation.value)
+  errors.value = { fields: invalid ?? {}, form: null }
+  if (invalid) return
   submitting.value = true
   try {
     const renewed = await auth.changePassword(currentPassword.value, newPassword.value)
@@ -71,7 +70,7 @@ async function submit() {
         v-model="newPassword"
         label="新密碼"
         autocomplete="new-password"
-        hint="至少 12 個字元"
+        :hint="PASSWORD_HINT"
         :error="errors.fields.newPassword"
       />
       <PasswordField

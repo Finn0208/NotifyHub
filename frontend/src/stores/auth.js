@@ -66,6 +66,11 @@ export const useAuthStore = defineStore('auth', () => {
     return current.promise
   }
 
+  /** 會員管理的回應中有自己時，更新頁首的姓名。 */
+  function syncName({ id, name }) {
+    if (user.value?.id === id && user.value.name !== name) user.value = { ...user.value, name }
+  }
+
   function logout() {
     clear(null)
   }
@@ -109,6 +114,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     register,
     loadUser,
+    syncName,
     logout,
     handleUnauthenticated,
     changePassword,
