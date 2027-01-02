@@ -104,6 +104,7 @@ describe('單筆發送', () => {
     await settle()
     expect(field('phone').value).toBe('')
     expect(field('variables.code')).toBeNull()
+    expect(pageText()).not.toContain('上一則可能已建立')
     expect(button('發送').disabled).toBe(true)
     await submit()
     expect(calls()).toHaveLength(1)
@@ -170,6 +171,174 @@ describe('單筆發送', () => {
       await settle()
       expect(confirmDialog()).toBeNull()
       expect(calls()).toHaveLength(1)
+    })
+  })
+
+  describe('離開畫面後', () => {
+    const PREVIOUS = '上一則可能已建立，請先查看訊息紀錄'
+    const TOAST = '沒有收到回應，請查看訊息紀錄'
+
+    async function back() {
+      await router.push('/quota')
+      await router.push('/send')
+      await settle()
+    }
+
+    async function failThenLeave(response) {
+      if (response) endpoints[SEND] = response
+      else delete endpoints[SEND]
+      await openFilled()
+      await submit()
+      await back()
+    }
+
+    async function refill() {
+      await select(7)
+      await fill({ phone: '0900000003', 'variables.code': '1234' })
+    }
+
+    async function login(id) {
+      endpoints['GET /me'] = jsonResponse(200, { ...me('OPERATOR'), id })
+      endpoints['POST /auth/login'] = jsonResponse(200, { accessToken: 'token-2' })
+      await auth.login('member@example.com', 'x')
+      await router.push('/send')
+      await settle()
+    }
+
+    /** 送出後還沒有回應就離開，回傳讓請求得到結果的函式。 */
+    async function leaveWhileSending() {
+      let respond
+      endpoints[SEND] = () => new Promise((resolve) => (respond = resolve))
+      await openFilled()
+      await submit()
+      await router.push('/quota')
+      await settle()
+      return async (response) => {
+        respond(response)
+        await settle()
+      }
+    }
+
+    it.each([
+      ['沒有回應', () => undefined],
+      ['5xx', () => problem(500, 'INTERNAL_ERROR')],
+      ['IDEMPOTENCY_CONFLICT', () => problem(409, 'IDEMPOTENCY_CONFLICT')],
+    ])('%s：回來時提示，再次發送前先確認，確認後不再提示', async (title, response) => {
+      await failThenLeave(response())
+      expect(pageText()).toContain(PREVIOUS)
+      endpoints[SEND] = problem(422, 'INSUFFICIENT_QUOTA')
+      await refill()
+      await submit()
+      expect(confirmDialog().textContent).toContain(PREVIOUS)
+      expect(calls()).toHaveLength(1)
+      await accept()
+      expect(calls()).toHaveLength(2)
+      await back()
+      expect(pageText()).not.toContain(PREVIOUS)
+    })
+
+    it('確認後又結果不明，在同一個畫面重試時不再確認並沿用 key', async () => {
+      await failThenLeave()
+      await refill()
+      await submit()
+      await accept()
+      await submit()
+      expect(confirmDialog()).toBeNull()
+      expect(calls()).toHaveLength(3)
+      expect(keys()[2]).toBe(keys()[1])
+      expect(keys()[1]).not.toBe(keys()[0])
+    })
+
+    it('按「我已查看」後不再提示與確認', async () => {
+      await failThenLeave()
+      await click('我已查看')
+      expect(pageText()).not.toContain(PREVIOUS)
+      await refill()
+      await submit()
+      expect(confirmDialog()).toBeNull()
+      expect(calls()).toHaveLength(2)
+    })
+
+    it.each([
+      ['UNAUTHENTICATED', 401, true],
+      ['FORBIDDEN', 403, true],
+      ['IDEMPOTENCY_CONFLICT', 409, true],
+      ['INSUFFICIENT_QUOTA', 422, false],
+    ])('結果不明後重試收到 %s（%s），保留記錄：%s', async (code, status, kept) => {
+      delete endpoints[SEND]
+      await openFilled()
+      await submit()
+      endpoints[SEND] = problem(status, code)
+      await submit()
+      if (code === 'UNAUTHENTICATED') await login(1)
+      else await back()
+      expect(name()).toBe('send')
+      expect(pageText().includes(PREVIOUS)).toBe(kept)
+    })
+
+    it.each([
+      ['UNAUTHENTICATED', 401],
+      ['FORBIDDEN', 403],
+    ])('第一次送出就收到 %s，不記錄', async (code, status) => {
+      endpoints[SEND] = problem(status, code)
+      await openFilled()
+      await submit()
+      if (code === 'UNAUTHENTICATED') await login(1)
+      else await back()
+      expect(name()).toBe('send')
+      expect(pageText()).not.toContain(PREVIOUS)
+    })
+
+    it.each([
+      ['登入失效後同一人登入', () => auth.handleUnauthenticated(), 1, true],
+      ['登入失效後換人登入', () => auth.handleUnauthenticated(), 2, false],
+      ['自行登出後同一人登入', () => auth.logout(), 1, false],
+    ])('%s', async (title, leave, memberId, kept) => {
+      await failThenLeave()
+      leave()
+      await settle()
+      await login(memberId)
+      expect(name()).toBe('send')
+      expect(pageText().includes(PREVIOUS)).toBe(kept)
+    })
+
+    it('號碼與內容不寫入瀏覽器儲存空間', async () => {
+      await failThenLeave()
+      const stored = JSON.stringify([{ ...sessionStorage }, { ...localStorage }])
+      expect(stored).not.toMatch(/900000003|1234/)
+    })
+
+    it.each([
+      ['沒有回應', () => Promise.reject(new TypeError('Failed to fetch')), true],
+      ['收到 5xx', () => problem(500, 'INTERNAL_ERROR'), true],
+      ['明確被拒絕', () => problem(422, 'INSUFFICIENT_QUOTA'), false],
+    ])('送出途中離開，之後%s', async (title, response, unknown) => {
+      const respond = await leaveWhileSending()
+      await respond(response())
+      expect(pageText().includes(TOAST)).toBe(unknown)
+      await router.push('/send')
+      await settle()
+      expect(pageText().includes(PREVIOUS)).toBe(unknown)
+    })
+
+    it('回應還沒回來就返回時也提示，成功後移除', async () => {
+      const respond = await leaveWhileSending()
+      await router.push('/send')
+      await settle()
+      expect(pageText()).toContain(PREVIOUS)
+      await respond(jsonResponse(202, { id: 9001 }))
+      expect(pageText()).not.toContain(PREVIOUS)
+    })
+
+    it('自行登出後才失敗，不提示也不記錄', async () => {
+      const respond = await leaveWhileSending()
+      auth.logout()
+      await settle()
+      await login(1)
+      await respond(problem(500, 'INTERNAL_ERROR'))
+      expect(name()).toBe('send')
+      expect(pageText()).not.toContain(TOAST)
+      expect(pageText()).not.toContain(PREVIOUS)
     })
   })
 

@@ -15,10 +15,12 @@ import PreviewResult from '@/components/PreviewResult.vue'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { isUnknownOutcome, useIdempotencyKey } from '@/composables/useIdempotencyKey'
 import { useAuthStore } from '@/stores/auth'
+import { useUnresolvedSendsStore } from '@/stores/unresolvedSends'
 import { errorMessage, toFormErrors } from '@/utils/errors'
 import { ACTIVE } from '@/utils/templates'
 import { addDays, fromPickerDate, taipeiInstant, taipeiToday, toPickerDate } from '@/utils/time'
 
+const KIND = 'message'
 const TEMPLATE_PAGE_SIZE = 100
 const MAX_SCHEDULE_DAYS = 90
 const MOCK_RULES = [
@@ -34,6 +36,8 @@ const router = useRouter()
 const toast = useToast()
 const confirm = useConfirmDialog()
 const idempotency = useIdempotencyKey()
+const unresolvedSends = useUnresolvedSendsStore()
+const sendId = Symbol()
 
 const templates = ref([])
 const templatesLoading = ref(false)
@@ -65,8 +69,14 @@ const variableNames = computed(() => template.value?.variables ?? [])
 let latestTemplate = 0
 let latestPreview = 0
 let left = false
+/** 正在等待回應時，為送出當下的登入狀態。 */
+let session = null
 
-onBeforeUnmount(() => (left = true))
+onBeforeUnmount(() => {
+  left = true
+  // 還沒收到回應就離開，先視為結果不明，收到明確的結果才移除
+  if (session) unresolvedSends.update(sendId, KIND, session, true)
+})
 loadTemplates()
 
 watch(
@@ -164,29 +174,38 @@ function submit() {
     variables: variables(),
     ...(scheduled.value && { scheduledAt: taipeiInstant(date, scheduledTime.value) }),
   }
-  if (!idempotency.needsConfirmation(body)) {
+  if (!idempotency.needsConfirmation(body, unresolvedSends.has(KIND))) {
     send(body)
     return
   }
   confirm.open({
     header: '上一則可能已建立',
-    message:
-      '上一則可能已建立，請先查看訊息紀錄。內容已經改變，繼續會另外建立一則新的訊息並扣點。確定要送出？',
+    message: '上一則可能已建立，請先查看訊息紀錄。繼續會另外建立一則新的訊息並扣點。確定要送出？',
     acceptLabel: '另外送出',
     rejectLabel: '返回',
     accept: () => {
-      idempotency.acknowledge()
+      acknowledge()
       send(body)
     },
   })
 }
 
+function acknowledge() {
+  idempotency.acknowledge()
+  unresolvedSends.acknowledge(KIND)
+}
+
 async function send(body) {
   submitting.value = true
+  const requested = unresolvedSends.currentSession()
+  session = requested
+  const canNotify = () => auth.token && unresolvedSends.isCurrent(requested)
   try {
     const { id } = await sendMessage(body, idempotency.keyFor(body))
+    session = null
     idempotency.succeeded()
-    if (!auth.token) return
+    unresolvedSends.update(sendId, KIND, requested, false)
+    if (!canNotify()) return
     toast.add({
       severity: 'success',
       summary: body.scheduledAt ? '已預約發送' : '訊息已建立',
@@ -197,8 +216,19 @@ async function send(body) {
     reset()
     await router.push(`/messages/${id}`)
   } catch (error) {
+    session = null
     idempotency.failed(error)
-    await handleError(error)
+    unresolvedSends.update(sendId, KIND, requested, idempotency.hasUnresolved())
+    if (!left) {
+      await handleError(error)
+    } else if (isUnknownOutcome(error) && canNotify()) {
+      toast.add({
+        severity: 'warn',
+        summary: '訊息可能已建立',
+        detail: '沒有收到回應，請查看訊息紀錄。',
+        life: 10000,
+      })
+    }
   } finally {
     submitting.value = false
   }
@@ -255,6 +285,10 @@ function reset() {
         這次請求與先前送出的內容不同，沒有建立新的訊息。請先查看<RouterLink to="/messages"
           >訊息紀錄</RouterLink
         >，確認先前的訊息是否已建立。
+      </Message>
+      <Message v-else-if="unresolvedSends.has(KIND)" severity="warn">
+        上一則可能已建立，請先查看<RouterLink to="/messages">訊息紀錄</RouterLink>。
+        <Button type="button" label="我已查看" size="small" text @click="acknowledge" />
       </Message>
       <Message v-if="errors.form" severity="error">{{ errors.form }}</Message>
 

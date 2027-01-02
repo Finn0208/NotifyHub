@@ -158,6 +158,17 @@ describe('訊息詳情', () => {
     })
   })
 
+  it('找不到資料後重新整理成功，恢復顯示內容', async () => {
+    await open(ok('DELIVERED'))
+    endpoints[GET] = problem(404, 'NOT_FOUND')
+    await click('重新整理')
+    expect(pageText()).not.toContain('您的驗證碼為 1234')
+    endpoints[GET] = ok('DELIVERED')
+    await click('重新整理')
+    expect(pageText()).toContain('您的驗證碼為 1234')
+    expect(pageText()).not.toContain('找不到資料')
+  })
+
   it('取消前先確認，較早送出的讀取不覆蓋結果', async () => {
     await open(ok('PENDING'))
     let respondOld
