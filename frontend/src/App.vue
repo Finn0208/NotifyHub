@@ -33,7 +33,8 @@ async function logout() {
 
 <template>
   <Toast />
-  <ConfirmDialog :style="{ width: '28rem' }" />
+  <!-- 姓名、模板名稱或 Email 可能很長且沒有空格 -->
+  <ConfirmDialog :style="{ width: '28rem', overflowWrap: 'anywhere' }" />
   <main v-if="auth.loadFailure" class="status">
     <Message severity="error" :closable="false">{{ errorMessage(auth.loadFailure.error) }}</Message>
     <div class="buttons">

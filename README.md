@@ -330,7 +330,7 @@ npm.cmd run build
 
 後端測試以 Testcontainers 啟動自己的 SQL Server，不需要 `.env` 或 compose，但 Docker Desktop 必須正在執行。
 
-目前後端共 443 個測試、前端共 515 個。每個 PR 都由 GitHub Actions 執行前後端的檢查。後端測試涵蓋：
+目前後端共 443 個測試、前端共 533 個。每個 PR 都由 GitHub Actions 執行前後端的檢查。後端測試涵蓋：
 
 - **併發**：多個執行緒同時領取、取消、預扣或註冊，確認每則只處理一次，額度不會變成負數
 - **時間**：以可控制的 `Clock` 測試重試、預約與登入鎖定，不用 `sleep` 等待

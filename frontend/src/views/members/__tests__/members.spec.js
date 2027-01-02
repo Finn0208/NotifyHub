@@ -89,6 +89,23 @@ describe('會員管理', () => {
     }
   }
 
+  async function leave() {
+    await router.push('/templates')
+    await settle()
+  }
+
+  async function comeBack(url = '/members') {
+    await router.push(url)
+    await settle()
+  }
+
+  /** 以測試會員重新登入，id 不同時為換人登入。 */
+  async function signIn(id = 1) {
+    endpoints['POST /auth/login'] = jsonResponse(200, { accessToken: 'token-2' })
+    endpoints['GET /me'] = jsonResponse(200, { ...me('ADMIN'), id })
+    await auth.login('admin@example.com', PASSWORD)
+  }
+
   describe('列表', () => {
     it('顯示會員，自己那一列只能修改並說明原因', async () => {
       await open()
@@ -310,6 +327,174 @@ describe('會員管理', () => {
       await respondLater(jsonResponse(201, created))
       expect(pageText()).not.toContain('會員已建立')
     })
+
+    it('送出途中離開又回來，得知成功後重新讀取，保留篩選與頁碼', async () => {
+      const filtered = 'GET /members?page=1&size=20&status=ACTIVE'
+      endpoints[filtered] = pageOf([member()], 21)
+      const respond = hold(CREATE)
+      await openForm()
+      await submit()
+      await leave()
+      await comeBack('/members?status=ACTIVE&page=2')
+      expect(calls(filtered)).toHaveLength(1)
+      endpoints[filtered] = pageOf([member(), member({ id: 4, name: '原本在第 1 頁' })], 22)
+      await respond(jsonResponse(201, created))
+      expect(toast()).toContain('會員已建立')
+      expect(calls(filtered)).toHaveLength(2)
+      expect(row('原本在第 1 頁')).toBeDefined()
+      expect(path()).toBe('/members?status=ACTIVE&page=2')
+
+      // 已確定建立，不再視為結果不明
+      await click('新增會員')
+      await fill({ ...form, email: 'other@example.com' })
+      endpoints[CREATE] = problem(403, 'FORBIDDEN')
+      await submit()
+      expect(confirmDialog()).toBeNull()
+      expect(toast()).toContain('新增會員失敗')
+    })
+
+    it('送出途中離開，被明確拒絕時說明失敗，也不再視為可能已建立', async () => {
+      const respond = hold(CREATE)
+      await openForm()
+      await submit()
+      await leave()
+      await comeBack()
+      await respond(problem(409, 'DUPLICATE_EMAIL'))
+      expect(toast()).toContain('新增會員失敗')
+      expect(toast()).not.toContain('可能')
+      await click('新增會員')
+      await fill(form)
+      await submitWith(problem(409, 'DUPLICATE_EMAIL'))
+      expect(fieldError('email')).toBe('此 Email 已被使用。')
+    })
+
+    async function submitWith(response) {
+      endpoints[CREATE] = response
+      await submit()
+    }
+
+    it('第一次就沒有權限時說明失敗；先前沒有回應時改為說明可能已建立', async () => {
+      await openForm()
+      await submitWith(problem(403, 'FORBIDDEN'))
+      expect(toast()).toContain('新增會員失敗')
+      expect(pageText()).not.toContain('可能已建立')
+      wrapper.unmount()
+
+      await openUncertain()
+      await submitWith(() => {
+        endpoints['GET /me'] = jsonResponse(200, me('VIEWER'))
+        return problem(403, 'FORBIDDEN')
+      })
+      expect(path()).toBe('/')
+      expect(toast()).toContain('會員可能已建立')
+      expect(toast()).toContain('您沒有執行此操作的權限')
+      expect(toast()).not.toContain('失敗')
+    })
+
+    it('沒有回應後再送被拒絕，仍在表單時保留可能已建立的說明', async () => {
+      await openUncertain()
+      await submitWith(problem(403, 'FORBIDDEN'))
+      expect(dialog().textContent).toContain('會員可能已建立')
+      expect(dialog().textContent).toContain('您沒有執行此操作的權限')
+    })
+
+    it.each([
+      [false, '新增會員失敗', '會員可能已建立'],
+      [true, '會員可能已建立', '失敗'],
+    ])(
+      '離開並重新登入後才收到 UNAUTHENTICATED，先前沒有回應：%s',
+      async (uncertain, expected, unexpected) => {
+        if (uncertain) await openUncertain()
+        else await openForm()
+        const respond = hold(CREATE)
+        await submit()
+        await leave()
+        auth.handleUnauthenticated()
+        await signIn()
+        await comeBack()
+        await respond(problem(401, 'UNAUTHENTICATED'))
+        expect(toast()).toContain(expected)
+        expect(toast()).not.toContain(unexpected)
+      },
+    )
+
+    describe('沒有回應後離開會員管理再回來', () => {
+      const duplicate = () => problem(409, 'DUPLICATE_EMAIL')
+
+      async function createAgain(response) {
+        await click('新增會員')
+        await fill({ ...form, email: 'NEW@example.com' })
+        await submitWith(response)
+      }
+
+      it('相同 Email 收到 DUPLICATE_EMAIL，說明可能是剛才已建立並重新讀取', async () => {
+        await openUncertain()
+        await leave()
+        await comeBack()
+        const before = calls(LIST).length
+        endpoints[LIST] = pageOf([created, self])
+        await createAgain(duplicate())
+        expect(fieldError('email')).toContain('可能是剛才已建立')
+        expect(calls(LIST)).toHaveLength(before + 1)
+        expect(row('新會員')).toBeDefined()
+      })
+
+      it('送出途中離開、還沒有結果時也一樣', async () => {
+        hold(CREATE)
+        await openForm()
+        await submit()
+        await leave()
+        await comeBack()
+        await createAgain(duplicate())
+        expect(fieldError('email')).toContain('可能是剛才已建立')
+      })
+
+      it('再送一次的途中又離開，以 toast 說明並重新讀取新畫面', async () => {
+        await openUncertain()
+        const respond = hold(CREATE)
+        await submit()
+        await leave()
+        await comeBack()
+        endpoints[LIST] = pageOf([created, self])
+        await respond(duplicate())
+        expect(toast()).toContain('可能是剛才已建立')
+        expect(toast()).not.toContain('失敗')
+        expect(row('新會員')).toBeDefined()
+      })
+
+      it('改用其他 Email 前仍先確認', async () => {
+        await openUncertain()
+        await leave()
+        await comeBack()
+        await click('新增會員')
+        await fill({ ...form, email: 'other@example.com' })
+        await submit()
+        expect(confirmDialog().textContent).toContain('new@example.com 可能已建立')
+      })
+
+      it.each([
+        ['登入失效後由同一人登入時保留', () => auth.handleUnauthenticated(), 1, true],
+        ['登入失效後換人登入時清除', () => auth.handleUnauthenticated(), 9, false],
+        ['自行登出後清除', () => auth.logout(), 1, false],
+      ])('%s', async (title, signOut, id, kept) => {
+        await openUncertain()
+        signOut()
+        await settle()
+        await signIn(id)
+        await comeBack()
+        await createAgain(duplicate())
+        expect(fieldError('email')).toContain('此 Email 已被使用')
+        expect(fieldError('email').includes('可能是剛才已建立')).toBe(kept)
+      })
+
+      it('不把 Email 與密碼放進瀏覽器的儲存空間', async () => {
+        await openUncertain()
+        await leave()
+        expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toMatch(
+          /initial password|new@example/i,
+        )
+      })
+    })
   })
 
   describe('修改', () => {
@@ -356,6 +541,52 @@ describe('會員管理', () => {
       await submit()
       expect(dialog()).toBeNull()
     })
+
+    it('第一次就沒有權限時說明失敗', async () => {
+      endpoints[UPDATE] = problem(403, 'FORBIDDEN')
+      await open()
+      await rowClick('示範員工', '修改')
+      await submit()
+      expect(toast()).toContain('修改會員失敗')
+      expect(pageText()).not.toContain('可能已')
+    })
+
+    it('沒有回應後再儲存時沒有權限，說明可能已更新而不是失敗', async () => {
+      endpoints[UPDATE] = noResponse
+      await open()
+      await rowClick('示範員工', '修改')
+      await submit()
+      endpoints[UPDATE] = problem(403, 'FORBIDDEN')
+      await submit()
+      expect(toast()).toContain('會員可能已更新')
+      expect(toast()).toContain('您沒有執行此操作的權限')
+      expect(toast()).not.toContain('失敗')
+      expect(dialog().textContent).toContain('修改可能已儲存')
+    })
+
+    it.each([
+      [false, '修改會員失敗', '會員可能已更新'],
+      [true, '會員可能已更新', '失敗'],
+    ])(
+      '離開並重新登入後才收到 UNAUTHENTICATED，先前沒有回應：%s',
+      async (uncertain, expected, unexpected) => {
+        await open()
+        await rowClick('示範員工', '修改')
+        if (uncertain) {
+          endpoints[UPDATE] = noResponse
+          await submit()
+        }
+        const respond = hold(UPDATE)
+        await submit()
+        await leave()
+        auth.handleUnauthenticated()
+        await signIn()
+        await comeBack()
+        await respond(problem(401, 'UNAUTHENTICATED'))
+        expect(toast()).toContain(expected)
+        expect(toast()).not.toContain(unexpected)
+      },
+    )
   })
 
   describe('停用與啟用', () => {
