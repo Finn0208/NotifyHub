@@ -194,7 +194,7 @@ function onSaved() {
     @page="router.push({ query: toQuery({ ...filter, page: $event.page + 1 }) })"
   >
     <template #empty>{{ loading ? '載入中…' : '沒有會員' }}</template>
-    <Column header="姓名" style="width: 18%">
+    <Column header="姓名" style="width: 15%">
       <template #body="{ data }">
         <span class="text">{{ data.name }}</span>
       </template>
@@ -218,7 +218,7 @@ function onSaved() {
     <Column header="建立時間" style="width: 10.5rem">
       <template #body="{ data }">{{ formatDateTime(data.createdAt) }}</template>
     </Column>
-    <Column header="操作" style="width: 16rem">
+    <Column header="操作" style="width: 14.5rem">
       <template #body="{ data }">
         <div class="actions">
           <Button

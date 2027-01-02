@@ -264,6 +264,11 @@ function clearPhoneFilter() {
   margin-bottom: 1rem;
 }
 
+/* 名稱很長時按鈕文字不可換行 */
+.title button {
+  flex-shrink: 0;
+}
+
 .notice {
   margin-bottom: 1rem;
 }

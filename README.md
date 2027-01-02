@@ -6,7 +6,9 @@
 
 這個專案的重點是**可靠的背景發送**（併發領取、重試、當機復原）與**正確的額度計算**（不超扣、不漏退）。
 
-> 簡訊供應商是 mock 實作，**不會發送真實簡訊**。管理後台開發中，目前可以註冊、登入與修改密碼，其他功能以 Swagger UI 操作。
+> 簡訊供應商是 mock 實作，**不會發送真實簡訊**。所有功能都可以在管理後台操作，也可以透過 Swagger UI 呼叫 API。
+
+![管理後台的總覽：點數、今日數量、最近 7 天與最近的訊息](docs/images/overview.png)
 
 **技術**：Java 25、Spring Boot 4.2、Spring Security（JWT）、Spring Data JPA、SQL Server 2022、Flyway、Testcontainers、GitHub Actions；前端為 Vue 3、PrimeVue、Vite、Vitest
 
@@ -22,12 +24,15 @@
 - **送達回報**：定期向供應商查詢送達結果
 - **額度**：建立時預扣、接受時扣款、失敗或取消時退還，每次異動都有明細
 - **報表**：每日與模板統計，可匯出 CSV
-- **會員**：註冊、登入，以及 `ADMIN`、`OPERATOR`、`VIEWER` 三種角色；各企業的資料互相隔離
+- **管理後台**：以上功能都有對應的畫面，另有總覽、狀態自動更新，以及每次嘗試的時間軸
+- **會員**：註冊、登入、會員管理，以及 `ADMIN`、`OPERATOR`、`VIEWER` 三種角色；各企業的資料互相隔離。`VIEWER` 只能查看，`OPERATOR` 可以發送與管理模板，只有 `ADMIN` 可以加值與管理會員
 
 ## 架構
 
 ```mermaid
 flowchart LR
+    web["管理後台（Vue 3）<br/>瀏覽器"]
+    vite["Vite 開發伺服器<br/>轉送 /api"]
     client["API 使用者<br/>Swagger UI"]
 
     subgraph app["NotifyHub（Spring Boot）"]
@@ -43,6 +48,7 @@ flowchart LR
 
     db[("SQL Server<br/>資料與發送佇列")]
 
+    web --> vite --> security
     client --> security --> api
     api -->|"同一交易：建立訊息並預扣額度"| db
     dispatcher <-->|"領取、回寫"| db
@@ -129,9 +135,7 @@ WHERE organization_id = :orgId AND available >= :n;
 
 ## 操作示範
 
-一次發送 5 則，觀察成功、重試、失敗與退點。請先完成[本機啟動](#本機啟動)與[註冊與登入](#註冊與登入)的步驟 1 至 3，再於 Swagger UI 依序執行。
-
-![Swagger UI 的發送與批次端點](docs/images/swagger-ui.png)
+在管理後台一次發送 5 則，觀察成功、重試、失敗與退點。請先完成[本機啟動](#本機啟動)並註冊企業。
 
 mock 依號碼末四碼決定結果：
 
@@ -142,6 +146,60 @@ mock 依號碼末四碼決定結果：
 | `0003` | 前兩次服務中斷，第三次成功 | 扣 1 次 |
 | `0004` | 供應商接受，但最後未送達 | 扣 1 次 |
 | 其他 | 接受並送達 | 扣 1 次 |
+
+1. **加值**：在「額度」加值 100 點。
+2. **建立模板**：在「模板管理」新增以下模板，存成草稿後按「啟用」。
+
+   ```
+   {{name}} 您好，您的優惠碼為 {{code}}，歡迎使用。
+   ```
+
+3. **單筆發送**（選做）：選擇模板、填入號碼與變數，預覽內容與計費則數後發送。會另外扣 1 點，下方表格的點數不含這一則。
+4. **批次發送**：選擇模板，貼上從 Excel 複製的收件人。以下用逗號分隔，也可以直接貼上：
+
+   ```
+   phone,name,code
+   0900000001,甲,A001
+   0900000002,乙,A002
+   0900000003,丙,A003
+   0900000004,丁,A004
+   0900000005,戊,A005
+   ```
+
+   ![批次發送：貼上收件人並檢查](docs/images/batch-send.png)
+
+5. **觀察結果**：批次詳情每 5 秒自動更新。前 5 點先全部預扣，最後只扣除供應商接受的 3 則，失敗的 2 則退還。
+
+   | 發送後約 | 批次狀態 | 可用 | 預扣 |
+   |---|---|---|---|
+   | 5 秒 | 已送出 2、等待重試 2、失敗 1 | 96 | 2 |
+   | 1 分多鐘 | 已送達 1、未送達 1、等待重試 2、失敗 1 | 96 | 2 |
+   | 4 分鐘 | 已送達 2、未送達 1、等待重試 1、失敗 1 | 96 | 1 |
+   | 15 分鐘 | 已送達 2、未送達 1、失敗 2 | 97 | 0 |
+
+   ![批次詳情：各狀態的數量](docs/images/batch-detail.png)
+
+6. **查看重試紀錄**：開啟末四碼 `0003` 的訊息，前兩次是暫時性錯誤，第三次由供應商接受。
+
+   ![訊息詳情：每次嘗試的時間軸](docs/images/message-detail.png)
+
+7. **手動重試**：開啟末四碼 `0001` 的失敗訊息，按「重試」。系統重新預扣 1 點，再次失敗後退還。
+8. **對帳與報表**：在「額度」查看每一點的預扣、扣款與退還，在「報表」查看每日與模板統計，並可下載 CSV。
+
+   ![額度：餘額與異動明細](docs/images/quota.png)
+
+   ![報表：每日與模板統計](docs/images/reports.png)
+
+9. **會員與權限**：在「會員管理」新增操作人員與檢視者，重新登入後比較可用的功能。
+
+   ![會員管理](docs/images/members.png)
+
+<details>
+<summary>改以 Swagger UI 操作 API</summary>
+
+先依[以 Swagger UI 登入](#以-swagger-ui-登入)取得 token，再依序執行。
+
+![Swagger UI 的發送與批次端點](docs/images/swagger-ui.png)
 
 1. **加值 100 點**：`POST /api/v1/quota/top-ups`，`Idempotency-Key` 填 `demo-topup-1`
 
@@ -175,24 +233,13 @@ mock 依號碼末四碼決定結果：
 
    回應為 `{ "id": 1, "totalCount": 5, "reservedPoints": 5 }`。以相同的 key 與內容再送一次，會得到相同結果，不會重複發送或扣點。
 
-5. **觀察結果**：以 `GET /api/v1/batches/{id}` 查看各狀態的數量，以 `GET /api/v1/quota` 查看額度
+5. **查詢結果**：`GET /api/v1/batches/{id}` 查看各狀態的數量，`GET /api/v1/messages/{id}` 的 `attempts` 是每次嘗試的紀錄，`GET /api/v1/quota/transactions` 是額度明細，`GET /api/v1/reports/daily` 是每日統計（`from` 與 `to` 填台北時區的日期，例如 `2027-01-01`）
 
-   | 發送後約 | 批次狀態 | 可用 | 預扣 |
-   |---|---|---|---|
-   | 5 秒 | `SENT` 2、`RETRY_WAIT` 2、`FAILED` 1 | 96 | 2 |
-   | 1 分多鐘 | `DELIVERED` 1、`UNDELIVERED` 1、`RETRY_WAIT` 2、`FAILED` 1 | 96 | 2 |
-   | 4 分鐘 | `DELIVERED` 2、`UNDELIVERED` 1、`RETRY_WAIT` 1、`FAILED` 1 | 96 | 1 |
-   | 15 分鐘 | `DELIVERED` 2、`UNDELIVERED` 1、`FAILED` 2 | 97 | 0 |
-
-   前 5 點先全部預扣，最後只扣除供應商接受的 3 則，失敗的 2 則退還。
-
-6. **查看重試紀錄**：以 `GET /api/v1/messages` 找到末四碼 `0003` 的訊息，再以 `GET /api/v1/messages/{id}` 查看。`attempts` 會有 3 筆，前兩筆為 `RETRYABLE_ERROR`，第三筆為 `ACCEPTED`
-
-7. **對帳**：以 `GET /api/v1/quota/transactions` 查看每一點的預扣、扣款與退還，或以 `GET /api/v1/reports/daily` 查看當日統計（`from` 與 `to` 填台北時區的今天，例如 `2027-01-01`）
+</details>
 
 ## 本機啟動
 
-需要 JDK 25 與執行中的 Docker Desktop；管理後台另外需要 Node.js 24。以下為 PowerShell，Bash 請改用 `cp` 與 `./mvnw`。
+需要 JDK 25、Node.js 24 與執行中的 Docker Desktop。以下為 PowerShell，Bash 請改用 `cp` 與 `./mvnw`。
 
 1. 建立 `.env`，並填入自訂的 `MSSQL_SA_PASSWORD`（規則寫在檔案內）與 `NOTIFYHUB_JWT_SECRET`：
 
@@ -215,15 +262,13 @@ mock 依號碼末四碼決定結果：
    docker compose up -d
    ```
 
-3. 啟動應用程式：
+3. 啟動後端：
 
    ```powershell
    .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
    ```
 
-4. 開啟 Swagger UI：<http://localhost:8080/swagger-ui/index.html>
-
-5. 啟動管理後台。後端保持執行，另外開一個 PowerShell：
+4. 啟動管理後台。後端保持執行，另外開一個 PowerShell：
 
    ```powershell
    cd frontend
@@ -231,20 +276,19 @@ mock 依號碼末四碼決定結果：
    npm.cmd run dev
    ```
 
-   開啟 <http://localhost:5173>，在登入頁按「註冊企業」建立企業與第一位 `ADMIN`。
+   開啟 <http://localhost:5173>，在登入頁按「註冊企業」建立企業與第一位 `ADMIN`，完成後會自動登入。接著可依[操作示範](#操作示範)進行。
+
+repo 沒有預設帳號。註冊密碼至少 12 個字元。其他會員由 `ADMIN` 在「會員管理」新增，各角色的權限見[需求規格](docs/requirements.md#2-角色與權限)。
 
 SQL Server 的密碼只在第一次啟動時設定，之後若要更換，須重建本機資料庫。
 
-### 註冊與登入
+### 以 Swagger UI 登入
 
-repo 沒有預設帳號，可在管理後台註冊，或以 Swagger UI 建立：
+不使用管理後台時，開啟 <http://localhost:8080/swagger-ui/index.html>：
 
-1. 執行 `POST /api/v1/auth/register`，建立企業與第一位 `ADMIN`。密碼至少 12 個字元。
+1. 執行 `POST /api/v1/auth/register` 建立企業；已在管理後台註冊時略過。
 2. 執行 `POST /api/v1/auth/login`，複製回應的 `accessToken`。
 3. 按右上角的 **Authorize**，貼上 token（不需加 `Bearer`）。之後的請求都會帶上它，2 小時後須重新登入。
-4. 接著依[操作示範](#操作示範)加值、建立模板並發送。
-
-其他會員由 `ADMIN` 以 `POST /api/v1/members` 建立，各角色的權限見[需求規格](docs/requirements.md#2-角色與權限)。
 
 ### 重建本機資料庫
 
@@ -286,16 +330,23 @@ npm.cmd run build
 
 後端測試以 Testcontainers 啟動自己的 SQL Server，不需要 `.env` 或 compose，但 Docker Desktop 必須正在執行。
 
-後端目前共 443 個測試。每個 PR 都由 GitHub Actions 執行前後端的檢查，後端測試涵蓋：
+目前後端共 443 個測試、前端共 515 個。每個 PR 都由 GitHub Actions 執行前後端的檢查。後端測試涵蓋：
 
 - **併發**：多個執行緒同時領取、取消、預扣或註冊，確認每則只處理一次，額度不會變成負數
 - **時間**：以可控制的 `Clock` 測試重試、預約與登入鎖定，不用 `sleep` 等待
 - **權限**：逐一檢查每個端點在各角色與未登入時的結果；新增端點卻沒有加入清單時，測試會失敗
 - **真實資料庫**：鎖定與 SQL 行為都在 SQL Server 上測試，不以 H2 代替
 
+前端測試以真正的路由、登入狀態與 API client 開啟整個應用程式，只替換 `fetch`，涵蓋：
+
+- **結果不明**：送出後沒有收到回應時，不重複發送、加值或新增會員
+- **競爭**：連按、較晚回來的舊回應，以及送出途中離開畫面或登出
+- **權限**：各角色可進入的畫面，以及操作中被降級或停用
+
 ## 範圍與限制
 
 - 沒有串接真實電信商。要串接時，實作 [`SmsProvider`](src/main/java/com/notifyhub/provider/SmsProvider.java) 的 `send` 與 `queryStatus`，並確認對方是否支援以訊息 ID 去重；不支援時，逾時重試可能造成重複簡訊。
+- 管理後台只在本機以開發伺服器執行，沒有部署設定、手機版畫面與瀏覽器自動化測試；版面以 1280 像素寬度檢查。
 - 沒有線上金流，額度由管理員手動加值。
 - 登入沒有 refresh token、email 驗證與 IP 限制，正式對外開放前須補上後兩項。
 
