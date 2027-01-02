@@ -15,11 +15,19 @@ export function useIdempotencyKey() {
   /** 結果不明、可能已經成功的請求，以內容為鍵。 */
   const unresolved = new Map()
 
-  /** 有其他內容的請求可能已經成功，且使用者尚未確認要另外送出。 */
-  function needsConfirmation(body) {
-    const content = JSON.stringify(body)
-    if (unresolved.has(content)) return false
+  /** 有結果不明的請求，且使用者尚未確認。 */
+  function hasUnresolved() {
     return [...unresolved.values()].some((request) => !request.acknowledged)
+  }
+
+  /**
+   * 送出後會另外建立一筆，而先前的請求可能已經成功。沿用 key 重試不會重複建立，因此不需確認。
+   *
+   * @param {boolean} [keyLost] 有先前離開畫面、key 已遺失的請求
+   */
+  function needsConfirmation(body, keyLost = false) {
+    if (unresolved.has(JSON.stringify(body))) return false
+    return keyLost || hasUnresolved()
   }
 
   function acknowledge() {
@@ -49,5 +57,5 @@ export function useIdempotencyKey() {
     }
   }
 
-  return { keyFor, succeeded, failed, needsConfirmation, acknowledge }
+  return { keyFor, succeeded, failed, hasUnresolved, needsConfirmation, acknowledge }
 }

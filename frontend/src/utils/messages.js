@@ -28,7 +28,7 @@ const FAILURE_REASONS = {
 }
 
 const FINAL_STATUSES = ['DELIVERED', 'UNDELIVERED', 'FAILED', 'CANCELLED']
-const RECEIPT_WAIT_MS = 10 * 60 * 1000
+export const RECEIPT_WAIT_MS = 10 * 60 * 1000
 
 export function failureReason(code) {
   return FAILURE_REASONS[code] ?? code

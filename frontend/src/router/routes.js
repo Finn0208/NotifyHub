@@ -13,9 +13,24 @@ export const appRoutes = [
     { title: '單筆發送', icon: 'pi pi-send', roles: SENDERS },
     () => import('@/views/messages/SendView.vue'),
   ),
-  page('/batches/new', 'batch-new', { title: '批次發送', icon: 'pi pi-users', roles: SENDERS }),
-  page('/batches', 'batches', { title: '批次紀錄', icon: 'pi pi-list' }),
-  page('/batches/:id(\\d+)', 'batch-detail', { title: '批次詳情' }),
+  page(
+    '/batches/new',
+    'batch-new',
+    { title: '批次發送', icon: 'pi pi-users', roles: SENDERS },
+    () => import('@/views/batches/BatchSendView.vue'),
+  ),
+  page(
+    '/batches',
+    'batches',
+    { title: '批次紀錄', icon: 'pi pi-list' },
+    () => import('@/views/batches/BatchesView.vue'),
+  ),
+  page(
+    '/batches/:id(\\d+)',
+    'batch-detail',
+    { title: '批次詳情', menu: '/batches' },
+    () => import('@/views/batches/BatchDetailView.vue'),
+  ),
   page(
     '/messages',
     'messages',

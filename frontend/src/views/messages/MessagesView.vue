@@ -53,6 +53,12 @@ watch(
     // 離開畫面時網址也會改變，不需要再讀取
     if (route.name !== 'messages') return
     filter.value = parseQuery(query)
+    if ('batchId' in query && !filter.value.batchId) {
+      // 改變網址後才讀取，期間維持讀取中
+      loading.value = true
+      router.replace({ query: { ...query, batchId: undefined } })
+      return
+    }
     statusInput.value = filter.value.status
     fromInput.value = toPickerDate(filter.value.from)
     toInput.value = toPickerDate(filter.value.to)
@@ -63,19 +69,22 @@ watch(
 )
 
 /** 網址可能被手動修改，不合法的值改用預設值。 */
-function parseQuery({ status, from, to, page }) {
+function parseQuery({ status, batchId, from, to, page }) {
   const pageNumber = /^\d{1,7}$/.test(page) ? Number(page) : 1
   return {
     status: typeof status === 'string' && Object.hasOwn(MESSAGE_STATUSES, status) ? status : null,
+    // 最多 18 位數，不會超過後端 long 的範圍
+    batchId: typeof batchId === 'string' && /^[1-9]\d{0,17}$/.test(batchId) ? batchId : null,
     from: isValidDate(from) ? from : null,
     to: isValidDate(to) ? to : null,
     page: pageNumber >= 1 && pageNumber <= MAX_PAGE ? pageNumber : 1,
   }
 }
 
-function toQuery({ status, from, to, page }) {
+function toQuery({ status, batchId, from, to, page }) {
   return {
     ...(status && { status }),
+    ...(batchId && { batchId }),
     ...(from && { from }),
     ...(to && { to }),
     ...(page > 1 && { page: String(page) }),
@@ -84,7 +93,7 @@ function toQuery({ status, from, to, page }) {
 
 async function load() {
   const current = ++latestRequest
-  const { status, from, to, page } = filter.value
+  const { status, batchId, from, to, page } = filter.value
   errors.value = { fields: {}, form: null }
   // 只差一天時換算後兩者相等，後端不會視為錯誤，因此在這裡檢查
   if (from && to && from > to) {
@@ -97,6 +106,7 @@ async function load() {
     const loaded = await listMessages({
       status,
       phone: messageFilter.phone,
+      batchId,
       from: from && startOfDay(from),
       to: to && startOfNextDay(to),
       page: page - 1,
@@ -118,12 +128,13 @@ async function load() {
   loading.value = false
 }
 
-async function search() {
+async function search(batchId = filter.value.batchId) {
   messageFilter.phone = phoneInput.value.trim()
   const before = route.fullPath
   await router.push({
     query: toQuery({
       status: statusInput.value,
+      batchId,
       from: fromPickerDate(fromInput.value),
       to: fromPickerDate(toInput.value),
       page: 1,
@@ -138,7 +149,7 @@ function clear() {
   fromInput.value = null
   toInput.value = null
   phoneInput.value = ''
-  search()
+  search(null)
 }
 
 function changePage({ page }) {
@@ -148,7 +159,7 @@ function changePage({ page }) {
 
 <template>
   <h1>訊息紀錄</h1>
-  <form class="filters" role="search" @submit.prevent="search">
+  <form class="filters" role="search" @submit.prevent="search()">
     <FormField id="status" label="狀態">
       <Select
         v-model="statusInput"
@@ -158,7 +169,7 @@ function changePage({ page }) {
         option-value="value"
         placeholder="全部狀態"
         class="status"
-        @change="search"
+        @change="search()"
       />
     </FormField>
     <FormField id="phone" label="號碼" :error="errors.fields.phone">
@@ -198,6 +209,19 @@ function changePage({ page }) {
     </div>
   </form>
 
+  <div v-if="filter.batchId" class="batch">
+    只顯示<RouterLink :to="`/batches/${filter.batchId}`">批次 #{{ filter.batchId }}</RouterLink
+    >的訊息
+    <Button
+      type="button"
+      label="顯示全部批次"
+      icon="pi pi-times"
+      severity="secondary"
+      size="small"
+      text
+      @click="search(null)"
+    />
+  </div>
   <div v-if="errors.form" class="failure">
     <Message severity="error">{{ errors.form }}</Message>
     <Button label="重新讀取" icon="pi pi-refresh" severity="secondary" @click="load" />
@@ -260,6 +284,13 @@ function changePage({ page }) {
   gap: 0.25rem;
   /* 與欄位標籤下方的輸入框對齊 */
   padding-top: 1.75rem;
+}
+
+.batch {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.5rem;
 }
 
 .failure {

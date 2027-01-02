@@ -4,9 +4,9 @@ export function sendMessage(body, idempotencyKey) {
   return request('POST', '/messages', { body, idempotencyKey })
 }
 
-export function listMessages({ status, phone, from, to, page, size }) {
+export function listMessages({ status, phone, batchId, from, to, page, size }) {
   const query = new URLSearchParams({ page, size })
-  for (const [name, value] of Object.entries({ status, phone, from, to })) {
+  for (const [name, value] of Object.entries({ status, phone, batchId, from, to })) {
     if (value) query.set(name, value)
   }
   return request('GET', `/messages?${query}`)

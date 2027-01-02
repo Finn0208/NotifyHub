@@ -87,6 +87,7 @@ async function load(isCurrent) {
 
 function show(loaded) {
   message.value = loaded
+  notFound.value = false
   loadError.value = null
   stale.value = false
   if (templateName.value === null) loadTemplateName(loaded)

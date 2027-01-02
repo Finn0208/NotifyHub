@@ -52,12 +52,31 @@ describe('useIdempotencyKey', () => {
 
   it.each([
     [422, 'INSUFFICIENT_QUOTA', false],
+    [401, 'UNAUTHENTICATED', true],
     [403, 'FORBIDDEN', true],
+    [409, 'IDEMPOTENCY_CONFLICT', true],
   ])('結果不明後重試得到 %s %s，改變內容是否要確認：%s', (status, code, expected) => {
     keys.keyFor(A)
     keys.failed(error(0, 'NETWORK_ERROR'))
     keys.keyFor(A)
     keys.failed(error(status, code))
     expect(keys.needsConfirmation(B)).toBe(expected)
+    expect(keys.hasUnresolved()).toBe(expected)
+  })
+
+  it.each([
+    [401, 'UNAUTHENTICATED'],
+    [403, 'FORBIDDEN'],
+  ])('第一次送出就收到 %s %s，代表沒有建立', (status, code) => {
+    keys.keyFor(A)
+    keys.failed(error(status, code))
+    expect(keys.hasUnresolved()).toBe(false)
+  })
+
+  it('key 已遺失時要確認，沿用 key 重試則不用', () => {
+    expect(keys.needsConfirmation(A, true)).toBe(true)
+    keys.keyFor(A)
+    keys.failed(error(0, 'NETWORK_ERROR'))
+    expect(keys.needsConfirmation(A, true)).toBe(false)
   })
 })
