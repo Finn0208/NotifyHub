@@ -21,6 +21,14 @@ export function useIdempotencyKey() {
   }
 
   /**
+   * 最近一次失敗後，仍無法證明以這個 key 沒有建立過。
+   * 使用者確認過也一樣，那只代表願意繼續，不代表先前沒有成功。
+   */
+  function mayHaveSucceeded() {
+    return last !== null && unresolved.has(last.content)
+  }
+
+  /**
    * 送出後會另外建立一筆，而先前的請求可能已經成功。沿用 key 重試不會重複建立，因此不需確認。
    *
    * @param {boolean} [keyLost] 有先前離開畫面、key 已遺失的請求
@@ -57,5 +65,13 @@ export function useIdempotencyKey() {
     }
   }
 
-  return { keyFor, succeeded, failed, hasUnresolved, needsConfirmation, acknowledge }
+  return {
+    keyFor,
+    succeeded,
+    failed,
+    hasUnresolved,
+    mayHaveSucceeded,
+    needsConfirmation,
+    acknowledge,
+  }
 }

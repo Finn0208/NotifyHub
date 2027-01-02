@@ -48,6 +48,29 @@ describe('parseRecipients', () => {
     expect(parse('phone\n0900000001;x', []).recipients[0].phone).toBe('0900000001;x')
   })
 
+  it.each([
+    ['第一個欄位名稱', '"備\n註"\tphone\tcode\nx\t0900000001\tA1'],
+    ['前面有空白列', '\t\t\n"備\r\n註"\tphone\tcode\r\nx\t0900000001\tA1'],
+    ['其他欄位名稱', 'phone\t"備\n註"\tcode\n0900000001\tx\tA1'],
+  ])('%s的儲存格內有換行時仍以 Tab 解析', (title, text) => {
+    const { recipients, problem } = parse(text, ['code'])
+    expect(problem).toBeNull()
+    expect(recipients).toMatchObject([{ phone: '0900000001', variables: { code: 'A1' } }])
+  })
+
+  it('逗號分隔的欄位名稱可以有引號與換行', () => {
+    expect(parse('"備\n註","phone",code\nx,0900000001,A1', ['code']).recipients).toMatchObject([
+      { phone: '0900000001', variables: { code: 'A1' } },
+    ])
+  })
+
+  it.each(['""', '" "', '""\t""'])('只輸入 %s 時顯示缺少欄位，不丟出例外', (text) => {
+    expect(parse(text, ['code'])).toMatchObject({
+      recipients: [],
+      problem: '缺少欄位：phone、code',
+    })
+  })
+
   it('只為 9 碼且以 9 開頭的號碼補 0', () => {
     const { recipients, paddedCount } = parse(
       'phone\n900000001\n 900000002 \n0900000003\n+886900000004\n90000000\n800000001',

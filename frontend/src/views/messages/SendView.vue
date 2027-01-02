@@ -28,6 +28,7 @@ const submission = useSubmission({
     mayExist: '上一則可能已建立',
     sendAnother: '繼續會另外建立一則新的訊息並扣點。',
     unknownToast: '訊息可能已建立',
+    rejectedToast: '發送失敗，沒有建立',
     listName: '訊息紀錄',
     listPath: '/messages',
   },

@@ -73,6 +73,28 @@ describe('useIdempotencyKey', () => {
     expect(keys.hasUnresolved()).toBe(false)
   })
 
+  it.each([
+    [422, 'INSUFFICIENT_QUOTA', false],
+    [403, 'FORBIDDEN', true],
+    [409, 'IDEMPOTENCY_CONFLICT', true],
+  ])('結果不明並確認過，重試得到 %s %s，仍可能已成功：%s', (status, code, expected) => {
+    keys.keyFor(A)
+    keys.failed(error(0, 'NETWORK_ERROR'))
+    keys.acknowledge()
+    keys.keyFor(A)
+    keys.failed(error(status, code))
+    expect(keys.mayHaveSucceeded()).toBe(expected)
+  })
+
+  it('改送其他內容被拒絕時，只看這次的 key', () => {
+    keys.keyFor(A)
+    keys.failed(error(0, 'NETWORK_ERROR'))
+    keys.acknowledge()
+    keys.keyFor(B)
+    keys.failed(error(403, 'FORBIDDEN'))
+    expect(keys.mayHaveSucceeded()).toBe(false)
+  })
+
   it('key 已遺失時要確認，沿用 key 重試則不用', () => {
     expect(keys.needsConfirmation(A, true)).toBe(true)
     keys.keyFor(A)

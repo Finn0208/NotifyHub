@@ -266,6 +266,24 @@ describe('批次發送', () => {
     })
   })
 
+  it.each([
+    ['第一次送出', false, 'INSUFFICIENT_QUOTA', 422, '發送失敗，沒有建立額度不足。'],
+    ['結果不明後重試', true, 'FORBIDDEN', 403, '批次可能已建立無法確認先前的結果'],
+  ])('%s途中離開後被拒絕，以 toast 提示', async (title, retry, code, status, expected) => {
+    let respond
+    await openFilled()
+    if (retry) {
+      delete endpoints[SEND]
+      await submit()
+    }
+    endpoints[SEND] = () => new Promise((resolve) => (respond = resolve))
+    await submit()
+    await router.push('/quota')
+    respond(problem(status, code))
+    await settle()
+    expect(pageText()).toContain(expected)
+  })
+
   it('預約以台北時間送出，沒有選擇時不送出', async () => {
     await openFilled()
     field('scheduled').click()

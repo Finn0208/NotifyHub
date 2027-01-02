@@ -4,6 +4,7 @@ import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { isUnknownOutcome, useIdempotencyKey } from '@/composables/useIdempotencyKey'
 import { useAuthStore } from '@/stores/auth'
 import { useUnresolvedSendsStore } from '@/stores/unresolvedSends'
+import { errorMessage } from '@/utils/errors'
 
 /**
  * 單筆與批次共用的送出流程：防止連按、沿用 Idempotency-Key、結果不明的提醒，以及送出途中離開畫面。
@@ -84,16 +85,31 @@ export function useSubmission({ kind, texts, send, successSummary, onSuccess, on
       unresolvedSends.update(id, kind, requested, idempotency.hasUnresolved())
       if (!left) {
         await handleError(error)
-      } else if (isUnknownOutcome(error) && canNotify()) {
-        toast.add({
-          severity: 'warn',
-          summary: texts.unknownToast,
-          detail: `沒有收到回應，請查看${texts.listName}。`,
-          life: 10000,
-        })
+      } else if (canNotify()) {
+        notifyFailure(error)
       }
     } finally {
       submitting.value = false
+    }
+  }
+
+  /** 已離開畫面，只能以 toast 說明結果。 */
+  function notifyFailure(error) {
+    if (idempotency.mayHaveSucceeded()) {
+      const reason = isUnknownOutcome(error) ? '沒有收到回應' : '無法確認先前的結果'
+      toast.add({
+        severity: 'warn',
+        summary: texts.unknownToast,
+        detail: `${reason}，請查看${texts.listName}。`,
+        life: 10000,
+      })
+    } else {
+      toast.add({
+        severity: 'error',
+        summary: texts.rejectedToast,
+        detail: errorMessage(error),
+        life: 10000,
+      })
     }
   }
 

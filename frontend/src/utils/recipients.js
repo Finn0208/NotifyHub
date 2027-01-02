@@ -21,12 +21,11 @@ const isBlank = (value) => value.trim() === ''
 export function parseRecipients(text, variableNames) {
   const empty = { recipients: [], errors: new Map(), problem: null, paddedCount: 0 }
   const content = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
-  const firstLine = content.split('\n').find((line) => /[^\s,]/.test(line))
-  if (firstLine === undefined) return empty
+  if (!/[^\s,]/.test(content)) return empty
 
   // 明確指定分隔符號，並保留空白列才能算出正確的列號
   const { data, errors: syntaxErrors } = Papa.parse(content, {
-    delimiter: firstLine.includes('\t') ? '\t' : ',',
+    delimiter: detectDelimiter(content),
     newline: '\n',
     skipEmptyLines: false,
   })
@@ -36,7 +35,8 @@ export function parseRecipients(text, variableNames) {
   }
 
   const headerIndex = data.findIndex((cells) => !cells.every(isBlank))
-  const header = data[headerIndex].map((name) => name.trim())
+  // 只有 "" 這類空的儲存格時沒有標題列，視為缺少所有欄位
+  const header = (data[headerIndex] ?? []).map((name) => name.trim())
   const required = [...new Set([PHONE, ...variableNames])]
   const missing = required.filter((name) => !header.includes(name))
   if (missing.length > 0) return { ...empty, problem: `缺少欄位：${missing.join('、')}` }
@@ -80,6 +80,23 @@ export function parseRecipients(text, variableNames) {
     problem = `一次最多 ${MAX_RECIPIENTS.toLocaleString('en-US')} 位收件人，目前有 ${recipients.length.toLocaleString('en-US')} 位。`
   }
   return { recipients, errors, problem, paddedCount }
+}
+
+/**
+ * 第一個非空白列以 Tab 能分成多欄就用 Tab，否則用逗號。
+ * 欄位名稱可能在引號內換行，因此由 Papa Parse 分列，不可直接以換行切開。
+ */
+function detectDelimiter(content) {
+  let delimiter = ','
+  Papa.parse(content, {
+    delimiter: '\t',
+    newline: '\n',
+    step({ data }, parser) {
+      delimiter = data.length > 1 ? '\t' : ','
+      if (data.some((cell) => /[^\s,]/.test(cell))) parser.abort()
+    },
+  })
+  return delimiter
 }
 
 /**
