@@ -1,6 +1,5 @@
 import { ADMIN, SENDERS } from '@/utils/roles'
 import LoginView from '@/views/LoginView.vue'
-import PlaceholderView from '@/views/PlaceholderView.vue'
 import RegisterView from '@/views/RegisterView.vue'
 
 /** 登入後的畫面。沒有 roles 代表三種角色都能進入；有 icon 的會出現在選單，順序相同；
@@ -66,11 +65,15 @@ export const appRoutes = [
     { title: '報表', icon: 'pi pi-chart-bar' },
     () => import('@/views/reports/ReportsView.vue'),
   ),
-  page('/members', 'members', { title: '會員管理', icon: 'pi pi-id-card', roles: [ADMIN] }),
+  page(
+    '/members',
+    'members',
+    { title: '會員管理', icon: 'pi pi-id-card', roles: [ADMIN] },
+    () => import('@/views/members/MembersView.vue'),
+  ),
 ]
 
-/** 還沒實作的畫面先使用 PlaceholderView。 */
-function page(path, name, meta, component = PlaceholderView) {
+function page(path, name, meta, component) {
   return { path, name, meta, component }
 }
 

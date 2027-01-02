@@ -9,6 +9,7 @@ import PasswordField from '@/components/PasswordField.vue'
 import PublicLayout from '@/layouts/PublicLayout.vue'
 import { useAuthStore } from '@/stores/auth'
 import { errorMessage, toFormErrors } from '@/utils/errors'
+import { newPasswordErrors, PASSWORD_HINT } from '@/utils/password'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -20,11 +21,9 @@ const submitting = ref(false)
 
 async function submit() {
   if (submitting.value) return
-  errors.value = { fields: {}, form: null }
-  if (form.password !== confirmation.value) {
-    errors.value.fields = { confirmation: '兩次輸入的密碼不同' }
-    return
-  }
+  const invalid = newPasswordErrors('password', form.password, confirmation.value)
+  errors.value = { fields: invalid ?? {}, form: null }
+  if (invalid) return
   submitting.value = true
   try {
     const loggedIn = await auth.register({ ...form })
@@ -78,7 +77,7 @@ async function submit() {
         v-model="form.password"
         label="密碼"
         autocomplete="new-password"
-        hint="至少 12 個字元"
+        :hint="PASSWORD_HINT"
         :error="errors.fields.password"
       />
       <PasswordField
