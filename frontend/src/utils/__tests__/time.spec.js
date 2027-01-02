@@ -30,6 +30,17 @@ describe.each(['UTC', 'America/New_York', 'Asia/Taipei', 'Pacific/Kiritimati'])(
       expect(taipeiToday()).toBe(expected)
     })
 
+    it.each([
+      ['2026-12-31T15:59:59Z', '2026-12-25', '2026-12-31'],
+      ['2026-12-31T16:00:00Z', '2026-12-26', '2027-01-01'],
+      ['2027-03-14T16:00:00Z', '2027-03-09', '2027-03-15'],
+    ])('%s 的最近 7 天為 %s 至 %s', async (now, from, to) => {
+      const { taipeiToday } = await load()
+      const { recentPeriod } = await import('../reports')
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
+      expect(recentPeriod(taipeiToday())).toEqual({ from, to })
+    })
+
     // 2027-03-14 是紐約日光節約時間開始的日期，當天沒有 02:30
     it.each([
       ['2027-01-05', '10:00', '2027-01-05T02:00:00.000Z'],

@@ -18,6 +18,7 @@ import { callsTo, jsonResponse, me, problem, stubApi } from '@/testing/helpers'
 const TEMPLATES = 'GET /templates?page=0&size=100&status=ACTIVE'
 const SEND = 'POST /messages'
 const MAY_EXIST = '訊息可能已建立'
+const REJECTED = '發送失敗，沒有建立'
 
 const template = (overrides) => ({
   id: 7,
@@ -319,6 +320,54 @@ describe('單筆發送', () => {
       await router.push('/send')
       await settle()
       expect(pageText().includes(PREVIOUS)).toBe(unknown)
+    })
+
+    it.each([
+      ['INSUFFICIENT_QUOTA', 422, '額度不足。'],
+      ['FORBIDDEN', 403, '您沒有執行此操作的權限。'],
+    ])('第一次送出就離開，之後收到 %s，提示沒有建立', async (code, status, reason) => {
+      const respond = await leaveWhileSending()
+      await respond(problem(status, code))
+      expect(pageText()).toContain(`${REJECTED}${reason}`)
+      expect(pageText()).not.toContain(TOAST)
+    })
+
+    it.each([
+      ['INSUFFICIENT_QUOTA', 422, false],
+      ['FORBIDDEN', 403, true],
+      ['IDEMPOTENCY_CONFLICT', 409, true],
+    ])('結果不明後重試並離開，收到 %s（%s），仍可能已建立：%s', async (code, status, mayExist) => {
+      let respond
+      delete endpoints[SEND]
+      await openFilled()
+      await submit()
+      endpoints[SEND] = () => new Promise((resolve) => (respond = resolve))
+      await submit()
+      await router.push('/quota')
+      await settle()
+      respond(problem(status, code))
+      await settle()
+      expect(pageText().includes(MAY_EXIST)).toBe(mayExist)
+      expect(pageText().includes(REJECTED)).toBe(!mayExist)
+    })
+
+    it.each([
+      ['自行登出', () => auth.logout(), 1],
+      ['登入失效後換人登入', () => auth.handleUnauthenticated(), 2],
+    ])('%s後才被拒絕，不提示', async (title, leave, memberId) => {
+      const respond = await leaveWhileSending()
+      leave()
+      await settle()
+      await login(memberId)
+      await respond(problem(422, 'INSUFFICIENT_QUOTA'))
+      expect(pageText()).not.toContain(REJECTED)
+    })
+
+    it('離開後因登入失效而被拒絕，只回到登入頁', async () => {
+      const respond = await leaveWhileSending()
+      await respond(problem(401, 'UNAUTHENTICATED'))
+      expect(name()).toBe('login')
+      expect(pageText()).not.toContain(REJECTED)
     })
 
     it('回應還沒回來就返回時也提示，成功後移除', async () => {
