@@ -54,6 +54,12 @@ const submission = useSubmission({
     balance.load()
     transactions.value.showTopUp()
   },
+  // 不清空表單與篩選，使用者可能已經在輸入下一筆
+  onLateSuccess: () => {
+    toppedUp.value = true
+    balance.load()
+    transactions.value.reloadAfterTopUp()
+  },
   onUncertain: () => {
     balance.load()
     transactions.value.reload()

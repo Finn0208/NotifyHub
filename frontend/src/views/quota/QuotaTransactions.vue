@@ -51,13 +51,18 @@ watch(
     // 離開畫面時網址也會改變，不需要再讀取
     if (route.name !== 'quota') return
     filter.value = parseQuery(query)
-    typeInput.value = filter.value.type
-    fromInput.value = toPickerDate(filter.value.from)
-    toInput.value = toPickerDate(filter.value.to)
+    resetInputs()
     load()
   },
   { immediate: true },
 )
+
+/** 讓輸入框與已套用的篩選條件一致，還沒搜尋的輸入會被清除。 */
+function resetInputs() {
+  typeInput.value = filter.value.type
+  fromInput.value = toPickerDate(filter.value.from)
+  toInput.value = toPickerDate(filter.value.to)
+}
 
 /** 網址可能被手動修改，不合法的值改用預設值。 */
 function parseQuery({ type, from, to, page }) {
@@ -117,11 +122,13 @@ async function load() {
   loading.value = false
 }
 
-/** 改變篩選條件；網址沒變時不會觸發讀取，因此直接讀取。 */
+/** 改變篩選條件；網址沒變時不會觸發重設與讀取，因此直接執行。 */
 async function apply(newFilter) {
   const before = route.fullPath
   await router.push({ query: toQuery(newFilter) })
-  if (route.name === 'quota' && route.fullPath === before) load()
+  if (route.name !== 'quota' || route.fullPath !== before) return
+  resetInputs()
+  load()
 }
 
 function search() {
@@ -142,7 +149,13 @@ function showTopUp() {
   apply({ page: 1 })
 }
 
-defineExpose({ reload: load, showTopUp })
+/** 先前離開畫面的加值成功了：保留使用者目前的篩選，只重新讀取。 */
+function reloadAfterTopUp() {
+  toppedUp.value = true
+  load()
+}
+
+defineExpose({ reload: load, showTopUp, reloadAfterTopUp })
 </script>
 
 <template>
@@ -219,10 +232,10 @@ defineExpose({ reload: load, showTopUp })
     @page="router.push({ query: toQuery({ ...filter, page: $event.page + 1 }) })"
   >
     <template #empty>{{ loading ? '載入中…' : '沒有異動明細' }}</template>
-    <Column header="時間">
+    <Column header="時間" class="compact">
       <template #body="{ data }">{{ formatDateTime(data.createdAt) }}</template>
     </Column>
-    <Column header="類型">
+    <Column header="類型" class="compact">
       <template #body="{ data }">
         <Tag
           :value="TRANSACTION_TYPES[data.type].label"
@@ -230,10 +243,10 @@ defineExpose({ reload: load, showTopUp })
         />
       </template>
     </Column>
-    <Column header="點數">
+    <Column header="點數" class="compact">
       <template #body="{ data }">{{ data.points.toLocaleString('en-US') }}</template>
     </Column>
-    <Column header="訊息">
+    <Column header="訊息" class="compact">
       <template #body="{ data }">
         <RouterLink v-if="data.messageId" :to="`/messages/${data.messageId}`">{{
           data.messageId
@@ -279,6 +292,11 @@ h2 {
   gap: 0.5rem;
   /* 與輸入框對齊，標籤高度加上間距 */
   margin-top: 1.875rem;
+}
+
+/* 備註很長時只有備註換行，其他欄位不可被擠壓 */
+:deep(.compact) {
+  white-space: nowrap;
 }
 
 .note {

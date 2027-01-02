@@ -25,7 +25,7 @@ defineProps({
     :always-show-paginator="false"
   >
     <template #empty>{{ empty }}</template>
-    <Column :header="header">
+    <Column :header="header" class="first">
       <template #body="{ data }">
         <span class="name">{{ data[field] }}</span>
       </template>
@@ -47,7 +47,13 @@ defineProps({
   overflow-wrap: anywhere;
 }
 
+/* 名稱很長時只有名稱換行，其他欄位不可被擠壓 */
+:deep(.first) {
+  min-width: 10rem;
+}
+
 :deep(.number) {
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 </style>

@@ -1,4 +1,4 @@
-import { onBeforeUnmount, reactive, ref } from 'vue'
+import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { isUnknownOutcome, useIdempotencyKey } from '@/composables/useIdempotencyKey'
@@ -16,6 +16,7 @@ import { errorMessage } from '@/utils/errors'
  * @param {(body: object, key: string) => Promise<object>} options.send
  * @param {(result: object, body: object) => string} options.successSummary
  * @param {(result: object) => void} options.onSuccess 仍在畫面上時才呼叫
+ * @param {() => void} [options.onLateSuccess] 送出後離開又回到這個畫面，才得知先前那一筆成功時呼叫
  * @param {() => void} [options.onUncertain] 可能已經成功，且仍在畫面上時才呼叫
  * @param {(error: Error) => Promise<void> | void} options.onRejected 明確失敗，且仍在畫面上時才呼叫
  */
@@ -25,6 +26,7 @@ export function useSubmission({
   send,
   successSummary,
   onSuccess,
+  onLateSuccess = () => {},
   onUncertain = () => {},
   onRejected,
 }) {
@@ -47,6 +49,13 @@ export function useSubmission({
     // 還沒收到回應就離開，先視為結果不明，收到明確的結果才移除
     if (session) unresolvedSends.update(id, kind, session, true)
   })
+
+  watch(
+    () => unresolvedSends.lateSuccess,
+    (success) => {
+      if (success.kind === kind) onLateSuccess()
+    },
+  )
 
   const hasPrevious = () => unresolvedSends.has(kind)
 
@@ -85,7 +94,10 @@ export function useSubmission({
       if (!canNotify()) return
       toast.add({ severity: 'success', summary: successSummary(result, body), life: 3000 })
       // 送出期間已離開畫面時，不把使用者帶走
-      if (left) return
+      if (left) {
+        unresolvedSends.notifyLateSuccess(kind)
+        return
+      }
       notice.value = null
       await onSuccess(result)
     } catch (error) {

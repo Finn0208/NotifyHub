@@ -1,4 +1,4 @@
-import { reactive, watch } from 'vue'
+import { reactive, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useAuthStore } from './auth'
 
@@ -10,6 +10,8 @@ export const useUnresolvedSendsStore = defineStore('unresolvedSends', () => {
   const auth = useAuthStore()
   /** 以每個發送畫面自己的識別值為鍵，值為類型，例如 'message'。 */
   const records = reactive(new Map())
+  /** 已離開畫面的請求最近一次成功：{ kind }，每次都是新的物件，讓重新開啟的畫面得知要更新。 */
+  const lateSuccess = shallowRef(null)
   let memberId = null
   let session = Symbol()
 
@@ -46,6 +48,10 @@ export const useUnresolvedSendsStore = defineStore('unresolvedSends', () => {
     else records.delete(id)
   }
 
+  function notifyLateSuccess(kind) {
+    lateSuccess.value = { kind }
+  }
+
   const has = (kind) => [...records.values()].includes(kind)
 
   function acknowledge(kind) {
@@ -54,5 +60,5 @@ export const useUnresolvedSendsStore = defineStore('unresolvedSends', () => {
     })
   }
 
-  return { currentSession, isCurrent, update, has, acknowledge }
+  return { currentSession, isCurrent, update, has, acknowledge, lateSuccess, notifyLateSuccess }
 })

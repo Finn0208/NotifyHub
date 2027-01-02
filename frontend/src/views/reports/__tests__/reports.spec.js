@@ -203,6 +203,18 @@ describe('報表', () => {
       expect(rows()).toHaveLength(3)
     })
 
+    it('下載途中改查其他日期，失敗時仍提示，並說明是哪段日期', async () => {
+      let respond
+      endpoints[CSV] = () => new Promise((resolve) => (respond = resolve))
+      await open()
+      await click('下載 CSV')
+      await go(NEW)
+      respond(problem(500, 'INTERNAL_ERROR'))
+      await settle()
+      expect(pageText()).toContain('2026-12-01 至 2026-12-02 的 CSV 下載失敗')
+      expect(saved).toEqual([])
+    })
+
     it.each([
       ['離開畫面', () => router.push('/messages')],
       ['登出', () => auth.logout()],

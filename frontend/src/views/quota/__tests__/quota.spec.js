@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import DatePicker from 'primevue/datepicker'
 import { openApp, settle } from '@/testing/app'
 import {
   accept,
@@ -227,6 +228,30 @@ describe('額度', () => {
       expect(router.currentRoute.value.name).toBe('messages')
     })
 
+    it('送出途中離開又回來，得知成功後重新讀取，保留篩選與正在輸入的內容', async () => {
+      const filtered = 'GET /quota/transactions?page=0&size=20&type=TOP_UP'
+      endpoints[filtered] = pageOf([])
+      await openFilled()
+      const respond = await leaveWhileSending()
+      await router.push('/quota?type=TOP_UP')
+      await settle()
+      expect(pageText()).toContain(PREVIOUS)
+      await fill({ points: '5' })
+
+      endpoints['GET /quota'] = quota(1000)
+      endpoints[filtered] = problem(500, 'INTERNAL_ERROR')
+      await respond(jsonResponse(201, transaction()))
+      expect(balance()).toBe('1,000')
+      expect(pageText()).toContain('已加值，但明細讀取失敗')
+      expect(pageText()).not.toContain(PREVIOUS)
+      expect(field('points').value).toBe('5')
+
+      endpoints[filtered] = pageOf([transaction({ note: '剛加值' })])
+      await click('重新讀取')
+      expect(wrapper.find('tbody tr').text()).toContain('剛加值')
+      expect(router.currentRoute.value.fullPath).toBe('/quota?type=TOP_UP')
+    })
+
     it('結果不明後重試並離開，被拒絕時仍提示可能已入帳', async () => {
       endpoints[TOP_UP] = noResponse
       await openFilled()
@@ -306,6 +331,22 @@ describe('額度', () => {
       await settle()
       expect(fieldError('from')).toBe('開始日期不可晚於結束日期')
       expect(listUrls()).toHaveLength(1)
+    })
+
+    it.each([
+      ['按「清除」', () => click('清除')],
+      ['加值成功', () => submit()],
+    ])('選了日期但還沒搜尋，%s時日期欄也清空', async (title, action) => {
+      await openFilled()
+      const dates = () => wrapper.findAllComponents(DatePicker).map((d) => d.props('modelValue'))
+      for (const picker of wrapper.findAllComponents(DatePicker)) {
+        picker.vm.$emit('update:modelValue', new Date(2026, 11, 3))
+      }
+      await settle()
+      expect(dates()).toEqual([new Date(2026, 11, 3), new Date(2026, 11, 3)])
+      await action()
+      expect(dates()).toEqual([null, null])
+      expect(listUrls()).toHaveLength(2)
     })
 
     it('頁碼超出範圍時改到最後一頁', async () => {

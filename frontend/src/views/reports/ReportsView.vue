@@ -28,6 +28,7 @@ const daily = useSection(() => getDailyReport(period.value))
 const templates = useSection(() => getTemplateReport(period.value))
 
 const downloading = ref(false)
+/** 途中可能改查其他日期，因此記下是哪段日期下載失敗：{ from, to, message }。 */
 const downloadError = ref(null)
 let left = false
 onBeforeUnmount(() => (left = true))
@@ -81,8 +82,7 @@ async function downloadCsv() {
     // 已離開畫面或登出時放棄
     if (!left) saveFile(file, `daily-report_${requested.from}_${requested.to}.csv`)
   } catch (error) {
-    // 已改查其他日期時，不把錯誤顯示在新的結果旁
-    if (period.value === requested) downloadError.value = errorMessage(error)
+    downloadError.value = { ...requested, message: errorMessage(error) }
   } finally {
     downloading.value = false
   }
@@ -125,7 +125,9 @@ async function downloadCsv() {
     </div>
   </form>
   <Message v-if="downloadError" severity="error" class="download-error">
-    CSV 下載失敗，沒有產生檔案。{{ downloadError }}
+    {{ downloadError.from }} 至 {{ downloadError.to }} 的 CSV 下載失敗，沒有產生檔案。{{
+      downloadError.message
+    }}
   </Message>
   <p class="note">
     以訊息的建立日期統計（台北時間）。扣點也歸在建立日期，因此預約或跨日發送的訊息，日期可能與額度明細的扣款時間不同。
