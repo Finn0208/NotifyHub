@@ -7,18 +7,27 @@ import { useUnresolvedSendsStore } from '@/stores/unresolvedSends'
 import { errorMessage } from '@/utils/errors'
 
 /**
- * 單筆與批次共用的送出流程：防止連按、沿用 Idempotency-Key、結果不明的提醒，以及送出途中離開畫面。
+ * 單筆、批次與加值共用的送出流程：防止連按、沿用 Idempotency-Key、結果不明的提醒，以及送出途中離開畫面。
  * 提示由 SubmissionNotice 顯示。
  *
  * @param {object} options
- * @param {'message' | 'batch'} options.kind 分開記錄結果不明的發送
+ * @param {'message' | 'batch' | 'topUp'} options.kind 分開記錄結果不明的發送
  * @param {object} options.texts 見 SubmissionNotice，以及確認視窗與 toast 的文字
  * @param {(body: object, key: string) => Promise<object>} options.send
  * @param {(result: object, body: object) => string} options.successSummary
  * @param {(result: object) => void} options.onSuccess 仍在畫面上時才呼叫
+ * @param {() => void} [options.onUncertain] 可能已經成功，且仍在畫面上時才呼叫
  * @param {(error: Error) => Promise<void> | void} options.onRejected 明確失敗，且仍在畫面上時才呼叫
  */
-export function useSubmission({ kind, texts, send, successSummary, onSuccess, onRejected }) {
+export function useSubmission({
+  kind,
+  texts,
+  send,
+  successSummary,
+  onSuccess,
+  onUncertain = () => {},
+  onRejected,
+}) {
   const auth = useAuthStore()
   const toast = useToast()
   const confirm = useConfirmDialog()
@@ -116,8 +125,10 @@ export function useSubmission({ kind, texts, send, successSummary, onSuccess, on
   async function handleError(error) {
     if (isUnknownOutcome(error)) {
       notice.value = 'unknown'
+      onUncertain()
     } else if (error.code === 'IDEMPOTENCY_CONFLICT') {
       notice.value = 'conflict'
+      onUncertain()
     } else {
       notice.value = null
       await onRejected(error)

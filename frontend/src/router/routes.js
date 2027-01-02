@@ -6,7 +6,12 @@ import RegisterView from '@/views/RegisterView.vue'
 /** 登入後的畫面。沒有 roles 代表三種角色都能進入；有 icon 的會出現在選單，順序相同；
  * 不在選單的畫面以 menu 指定要標示的選單項目。 */
 export const appRoutes = [
-  page('/', 'overview', { title: '總覽', icon: 'pi pi-home' }),
+  page(
+    '/',
+    'overview',
+    { title: '總覽', icon: 'pi pi-home' },
+    () => import('@/views/OverviewView.vue'),
+  ),
   page(
     '/send',
     'send',
@@ -49,8 +54,18 @@ export const appRoutes = [
     { title: '模板管理', icon: 'pi pi-file-edit' },
     () => import('@/views/templates/TemplatesView.vue'),
   ),
-  page('/quota', 'quota', { title: '額度', icon: 'pi pi-wallet' }),
-  page('/reports', 'reports', { title: '報表', icon: 'pi pi-chart-bar' }),
+  page(
+    '/quota',
+    'quota',
+    { title: '額度', icon: 'pi pi-wallet' },
+    () => import('@/views/quota/QuotaView.vue'),
+  ),
+  page(
+    '/reports',
+    'reports',
+    { title: '報表', icon: 'pi pi-chart-bar' },
+    () => import('@/views/reports/ReportsView.vue'),
+  ),
   page('/members', 'members', { title: '會員管理', icon: 'pi pi-id-card', roles: [ADMIN] }),
 ]
 

@@ -35,35 +35,62 @@ export function configureClient(newHandlers) {
  * @param {boolean} [options.notifyForbidden] 讀取 /me 時設為 false，避免 FORBIDDEN 又觸發讀取 /me
  */
 export async function request(method, path, options = {}) {
-  const { body, idempotencyKey, auth = true, notifyForbidden = true } = options
+  const { response, content } = await send(method, path, options, (response) => response.text())
+  const data = parseJson(content)
+  if (data === undefined && content) {
+    throw new ApiError({ status: response.status, code: 'UNEXPECTED_RESPONSE' })
+  }
+  return data ?? null
+}
+
+/**
+ * 取得檔案，錯誤與 request 相同。以 Blob 保留原始內容：text() 會去掉 BOM，Excel 開啟 CSV 就會亂碼。
+ *
+ * @param {string} type 預期的 Content-Type，不符時視為錯誤，避免把錯誤頁面存成檔案
+ */
+export async function download(path, type) {
+  const { response, content } = await send(
+    'GET',
+    path,
+    { accept: `${type}, application/json` },
+    (response) => response.blob(),
+  )
+  if (!response.headers.get('Content-Type')?.startsWith(type)) {
+    throw new ApiError({ status: response.status, code: 'UNEXPECTED_RESPONSE' })
+  }
+  return content
+}
+
+async function send(method, path, options, read) {
+  const {
+    body,
+    idempotencyKey,
+    auth = true,
+    notifyForbidden = true,
+    accept = 'application/json',
+  } = options
   const token = auth ? handlers.getToken() : null
-  const headers = { Accept: 'application/json' }
+  const headers = { Accept: accept }
   if (token) headers.Authorization = `Bearer ${token}`
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
 
   let response
-  let text
+  let content
   try {
     response = await fetch(BASE_URL + path, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    text = await response.text()
+    content = await (response.ok ? read(response) : response.text())
   } catch {
     throw new ApiError({ code: 'NETWORK_ERROR' })
   }
 
-  const data = parseJson(text)
-  if (response.ok) {
-    if (data === undefined && text) {
-      throw new ApiError({ status: response.status, code: 'UNEXPECTED_RESPONSE' })
-    }
-    return data ?? null
-  }
+  if (response.ok) return { response, content }
 
-  const error = toApiError(response.status, data)
+  const error = toApiError(response.status, parseJson(content))
   // 較晚回來的舊請求不可影響剛換上的新 token
   if (token && token === handlers.getToken()) {
     if (error.code === 'UNAUTHENTICATED') handlers.onUnauthenticated()

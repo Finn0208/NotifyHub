@@ -43,6 +43,11 @@ export function addDays(date, days) {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
 }
 
+/** to 減 from 的天數，同一天為 0。 */
+export function daysBetween(from, to) {
+  return (Date.parse(to) - Date.parse(from)) / 86_400_000
+}
+
 /** 2027-02-30 這類不存在的日期也視為不合法。 */
 export function isValidDate(date) {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false

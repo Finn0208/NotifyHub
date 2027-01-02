@@ -37,7 +37,9 @@ describe('登入流程', () => {
   }
 
   async function submit() {
-    document.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+    // 對話框開啟時，後方的畫面也可能有表單
+    const form = document.querySelector('.p-dialog form') ?? document.querySelector('form')
+    form.dispatchEvent(new Event('submit', { cancelable: true }))
     await settle()
   }
 
@@ -180,7 +182,7 @@ describe('登入流程', () => {
       await settle()
       expect(path()).toBe('/')
       expect(wrapper.text()).toContain('測試企業')
-      expect(wrapper.text()).not.toContain('無法連線')
+      expect(auth.loadFailure).toBeNull()
     })
   })
 

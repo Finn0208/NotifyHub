@@ -27,6 +27,7 @@ const submission = useSubmission({
   kind: 'batch',
   texts: {
     item: '批次',
+    done: '建立',
     submit: '發送',
     mayExist: '上一個批次可能已建立',
     sendAnother: '繼續會另外建立一個新的批次並扣點。',

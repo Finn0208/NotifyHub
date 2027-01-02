@@ -3,8 +3,8 @@ import { defineStore } from 'pinia'
 import { useAuthStore } from './auth'
 
 /**
- * 記錄「有結果不明的發送」，離開畫面後 key 已遺失，再回到發送頁時才能提醒。
- * 只存在記憶體，不含號碼與內容。登入失效後由同一人重新登入時保留，自行登出或換人登入時清除。
+ * 記錄「有結果不明的發送或加值」，離開畫面後 key 已遺失，再回到發送頁時才能提醒。
+ * 只存在記憶體，不含號碼、點數與內容。登入失效後由同一人重新登入時保留，自行登出或換人登入時清除。
  */
 export const useUnresolvedSendsStore = defineStore('unresolvedSends', () => {
   const auth = useAuthStore()

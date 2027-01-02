@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, configureClient, request } from '../client'
+import { ApiError, configureClient, download, request } from '../client'
 import { jsonResponse, problem, stubApi, tokenOf } from '@/testing/helpers'
 
 describe('request', () => {
@@ -106,5 +106,36 @@ describe('request', () => {
 
     await expect(request('GET', '/x', { notifyForbidden: false })).rejects.toThrow('FORBIDDEN')
     expect(onForbidden).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('download', () => {
+  const csv = (body, type = 'text/csv;charset=UTF-8') =>
+    new Response(body, { headers: { 'Content-Type': type } })
+  const onUnauthenticated = vi.fn()
+
+  beforeEach(() => configureClient({ getToken: () => 'token-1', onUnauthenticated }))
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('帶上 token，並保留 BOM', async () => {
+    const fetchMock = stubApi({ 'GET /x.csv': csv('\uFEFF日期') })
+    const file = await download('/x.csv', 'text/csv')
+    expect([...new Uint8Array(await file.arrayBuffer())].slice(0, 3)).toEqual([0xef, 0xbb, 0xbf])
+    expect(tokenOf(fetchMock.mock.calls[0])).toBe('Bearer token-1')
+  })
+
+  it.each([
+    ['不是 CSV', () => csv('<html>', 'text/html'), 'UNEXPECTED_RESPONSE'],
+    ['後端的錯誤', () => problem(400, 'VALIDATION_FAILED'), 'VALIDATION_FAILED'],
+    ['沒有回應', () => Promise.reject(new TypeError('Failed to fetch')), 'NETWORK_ERROR'],
+  ])('%s時丟出錯誤', async (title, respond, code) => {
+    stubApi({ 'GET /x.csv': respond })
+    await expect(download('/x.csv', 'text/csv')).rejects.toMatchObject({ code })
+  })
+
+  it('token 失效時通知', async () => {
+    stubApi({ 'GET /x.csv': problem(401, 'UNAUTHENTICATED') })
+    await expect(download('/x.csv', 'text/csv')).rejects.toThrow(ApiError)
+    expect(onUnauthenticated).toHaveBeenCalledOnce()
   })
 })
